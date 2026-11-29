@@ -71,7 +71,7 @@ def main() -> None:
                 e, lo, hi = cluster_boot(g, "_d")
                 rec[f"d_{mt}_vs_{ref}"] = round(e, 4)
                 rec[f"d_{mt}_vs_{ref}_ci"] = f"[{lo:.4f}, {hi:.4f}]"
-        rec["harm_vs_frozen"] = float((g["argmin__logloss"] > g["frozen__logloss"] + 1e-12).mean())
+        rec["harm_vs_frozen"] = float((g["argmin__logloss"] - g["frozen__logloss"] > 0.005).mean())  # protocol v2 §5.1
         out.append(rec)
     o = pd.DataFrame(out)
     (res / "analysis").mkdir(exist_ok=True)
