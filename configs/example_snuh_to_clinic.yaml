@@ -1,3 +1,6 @@
+# TEMPLATE ONLY. This configuration refers to private SNUH and Hospital Clinic data that are
+# not distributed and are not reported in the paper. It shows the fields of a real-data run.
+# Runnable examples: configs/synthetic.yaml, configs/synthetic_mlp.yaml, reproduce_paper.py.
 # Ejemplo: SNUH (source) → Clínic (target) con modelo XGBoost externo
 # Reproduce el caso de validación del paper original.
 
