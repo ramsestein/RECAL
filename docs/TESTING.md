@@ -68,7 +68,7 @@ pytest recal_core/tests -m slow          # needs the real SNUH/Clínic data (not
 ### 3.3 Reproducing the paper
 
 ```bash
-python reproduce_paper.py               # Table 2 and Fig. 3 (synthetic data, ~9 min)
+python reproduce_paper.py               # Table 2 and Fig. 3 (synthetic data, under 10 min)
 ```
 
 The evaluation on public PhysioNet databases is not part of the test suite; see

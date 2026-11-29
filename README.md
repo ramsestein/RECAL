@@ -74,7 +74,7 @@ p = adapter.predict_proba(X_new)
 ### Reproduce the paper
 
 ```bash
-python reproduce_paper.py      # Table 2 and Fig. 3 (XGBoost and MLP synthetic examples), ~9 min on a laptop
+python reproduce_paper.py      # Table 2 and Fig. 3 (XGBoost and MLP synthetic examples), under 10 min on a laptop
 ```
 
 The evaluation on public PhysioNet databases (MIMIC-IV, NWICU, INSPIRE, eICU-CRD) — preregistered

@@ -108,7 +108,7 @@ recal --config configs/my_run.yaml --skip-expensive
 
 Running time depends on the number of features and on the cohort size, because the
 selection is repeated inside each outer fold of the nested estimate: each synthetic
-example (50 features, 150 target patients) takes about 4–5 minutes on a laptop.
+example (50 features, 150 target patients) takes about 4–5 minutes on a laptop (measured with the optional oracle on; less without it).
 
 ---
 
