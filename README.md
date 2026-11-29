@@ -3,7 +3,7 @@
 [![CI](https://github.com/ramsestein/RECAL/actions/workflows/ci.yml/badge.svg)](https://github.com/ramsestein/RECAL/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10–3.13-blue.svg)](pyproject.toml)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24644313.svg)](https://doi.org/10.5281/zenodo.24644313)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24645447.svg)](https://doi.org/10.5281/zenodo.24645447)
 
 **Audited selection of recalibration and alignment for frozen binary clinical models.**
 
@@ -41,7 +41,7 @@ folds. Aligners are fitted once and applied to new patients without refitting.
 |------|-------------|----------|
 |C1 |Current code version | v0.4.3
 |C2 |Permanent link to code/repository used for this code version | https://github.com/ramsestein/RECAL
-|C3 |Permanent link to Reproducible Capsule (archived version) | https://doi.org/10.5281/zenodo.24644313
+|C3 |Permanent link to Reproducible Capsule (archived version) | https://doi.org/10.5281/zenodo.24645447
 |C4 |Legal Code License | MIT License
 |C5 |Code versioning system used | git
 |C6 |Software code languages, tools, and services used | Python (3.10–3.13); NumPy, SciPy, pandas, scikit-learn, XGBoost, SHAP, POT, PyYAML, Typer, matplotlib, PyArrow; optional TensorFlow/Keras and PyTorch; optional validation group: SKADA, statsmodels, DuckDB, indexed_gzip; GitHub Actions (CI)
@@ -201,7 +201,7 @@ If you use RECAL, please cite the software and the preprint:
   title   = {RECAL — Recalibration \& Alignment Wrapper},
   year    = {2026},
   version = {0.4.3},
-  doi     = {10.5281/zenodo.24644313},
+  doi     = {10.5281/zenodo.24645447},
   license = {MIT}
 }
 ```
