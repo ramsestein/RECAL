@@ -14,4 +14,4 @@ Packages:
   cli          — Typer CLI entry point
 """
 
-__version__ = "0.4.2"
+__version__ = "0.4.3"

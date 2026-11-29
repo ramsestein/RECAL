@@ -59,12 +59,12 @@ If the new backend requires an optional dependency, add it under
 
 RECAL follows [Semantic Versioning](https://semver.org).
 
-- **Patch** (`0.2.x`) — bug fixes, documentation updates.
+- **Patch** (`0.4.x`) — bug fixes, documentation updates.
 - **Minor** (`0.x.0`) — new features that are backwards-compatible.
 - **Major** (`x.0.0`) — breaking changes to the public API (config schema,
   CLI flags, wrapper `.predict_proba` signature, serialisation format).
 
-Breaking changes to the YAML config schema or the `AdaptedModelWrapper`
+Breaking changes to the YAML config schema or the `SelectedAdapter`
 serialisation format require a major version bump and a migration note in
 `CHANGELOG.md`.
 

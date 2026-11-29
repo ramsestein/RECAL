@@ -6,6 +6,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.4.3] — 2026-11-29
+
+Documentation and repository-hygiene release. No change to the selection, the estimate or
+any numerical result: the code paths and results of 0.4.2 are unchanged.
+
+### Changed
+- **README** rewritten for the default workflow of 0.4 (candidates, selection by
+  cross-validated log-loss with the one-standard-error rule, nested estimate, intended
+  use and limitations); code-metadata table and citation updated; deploy-or-retrain
+  thresholds removed from the default documentation and described as legacy.
+- **docs/ARCHITECTURE.md** and **docs/USAGE.md** rewritten for 0.4 (diagrams, outputs,
+  configuration, reading the report, inference with `SelectedAdapter`).
+- **docs/TESTING.md** updated to the current test suites and results;
+  **docs/OPEN_QUESTIONS.md** gains OQ-8 (interval coverage), OQ-9 (conservativeness of the
+  one-standard-error rule) and OQ-10 (cohorts with fewer than 25 events), all from the
+  preregistered evaluation; **docs/OVERFITTING.md** and **docs/DRIFT_REPORT.md** marked as
+  describing the legacy mode.
+- Example configurations (`configs/synthetic.yaml`, `configs/synthetic_mlp.yaml`) no longer
+  run the optional target oracle, which is not part of the default workflow.
+- One archived DOI is used across CITATION.cff and the README.
+
+### Moved
+- The outputs of v0.2.2 shipped in `synthetic_data/recal/` and `synthetic_data/run_recal.py`
+  moved to `synthetic_data/legacy_v0.2.2/`, with a note that they are superseded; they do
+  not correspond to the current code or paper.
+- `configs/example_snuh_to_clinic.yaml` is marked as a template that refers to private data
+  that are not distributed.
+
+### Added
+- `validation/explore_argmin.py`: exploratory (not preregistered) analysis of selection
+  without the one-standard-error rule, from the held-out metrics already stored per run.
+
 ## [0.4.2] — 2026-11-28
 
 ### Fixed

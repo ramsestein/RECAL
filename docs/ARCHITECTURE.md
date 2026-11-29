@@ -1,107 +1,89 @@
 # RECAL — Architecture
 
-> **Note (v0.4).** The default workflow selects the adaptation by cross-validated log-loss and reports a nested-CV estimate of target performance (see the README and `recal_cli/adapt_select.py`). Sections of this document on the optimism gap, recovery ratio, oracle and deploy/retrain thresholds describe the legacy mode (`recal_core.selection: designer`).
-
-
-> **Quick orientation:** three diagrams, one table.
-> Read the mental model (2 min) → skim the diagrams (3 min) → done.
+> **Quick orientation:** the mental model, three diagrams and the anatomy of the outputs.
+> This document describes the default workflow (`recal_core.selection: cv`, RECAL ≥ 0.4).
+> The legacy deploy-or-retrain verdict (`selection: designer`) is described at the end.
 
 ---
 
 ## Mental model
 
 **The original model is frozen and never retrained.**
-Its weights, thresholds, and internal structure remain exactly as delivered by
-the collaborator. RECAL does not have access to the model's training set. The
-source cohort is used only to characterise the distribution that the model
-already expects.
+Its weights and internal structure remain exactly as delivered. RECAL accesses it only
+through its prediction interface and does not need its training data. A sample of the
+source population is used to characterise the distribution the model expects (drift
+profile) and as the reference for input alignment.
 
-**The wrapper is a double layer *around* the model — not inside it.**
-Before the model sees any data, an *alignment layer* transforms each input row
-from target-domain statistics into source-domain statistics (PCA-CORAL,
-quantile transform, or WOE encoding, depending on what the designer selected
-per feature). After the model produces its raw output, a *calibration layer*
-re-maps the raw log-odds to calibrated probabilities that are reliable in the
-target domain (Platt scaling with L2 regularisation and Brier decomposition
-feedback). Nothing in the model itself is touched.
+**RECAL chooses an adapter around the model, not inside it.**
+An adapter is an *input transformation* (applied before the model) composed with a
+*recalibration* (applied to the model output). RECAL considers 12 candidates and chooses
+the one that best fits the labelled target cohort:
 
-**The wrapper also produces an honest drift report that guides the
-retraining decision.**
-Alignment and calibration can recover *distributional* drift (covariate shift,
-prevalence shift, miscalibration). They cannot recover *structural* drift
-(different feature–outcome relationships). The report decomposes the
-performance gap into a recoverable fraction and an irreducible residual with
-confidence intervals, and flags when the irreducible residual is large enough
-that retraining is the only viable path.
+| Input transformation | Recalibration |
+|---|---|
+| `identity` — inputs untouched | `none` |
+| `designed` — per-feature masking / quantile transform (QT) towards the source marginal, plus PCA-CORAL or CORAL, decided by the Designer | `intercept` — calibration-in-the-large |
+| `designed_drift` — as `designed`, informed by a per-feature drift decomposition; can add WOE encoding | `logistic` — Platt scaling |
+| | `isotonic` — isotonic regression |
+
+**RECAL estimates how the chosen adapter will perform in the target population.**
+The estimate covers the whole procedure, selection included (nested cross-validation),
+and is reported with 95% bootstrap intervals next to the frozen model.
+
+**RECAL does not decide whether to use the model.** No adapter can correct structural
+drift (a changed feature–outcome relationship); the estimate shows what remains. The
+decision to deploy rests with the clinical team.
 
 ---
 
-## Diagram 1 — Inference flow (using the already-built wrapper)
+## Diagram 1 — Inference (using the chosen adapter)
 
 ```mermaid
 flowchart LR
-    A[target_row\nraw feature values] --> B
+    A[new patient\nraw feature values] --> T
 
-    subgraph ALIGN["Alignment layer  (fitted on target validation cohort)"]
-        direction TB
-        B["PCA-CORAL / QT / WOE\nper-feature transform\n───────────────────\nparams learned from\ntarget ∩ source stats"]
+    subgraph ADAPTER["Chosen adapter  (fitted once on the target cohort)"]
+        direction LR
+        T["Input transformation\nidentity | designed | designed_drift\n(aligner fitted once; never refitted)"]
+        M["FROZEN MODEL\nweights unchanged"]
+        C["Recalibration\nnone | intercept | logistic | isotonic"]
+        T --> M --> C
     end
 
-    ALIGN --> C
-
-    subgraph MODEL["FROZEN ORIGINAL MODEL  (never retrained)"]
-        direction TB
-        C["XGBoost / sklearn / Keras / PyTorch / BYOM\n───────────────────────────────────────────\nweights unchanged — exactly as delivered"]
-    end
-
-    MODEL --> D
-
-    subgraph CALIB["Calibration layer  (fitted on target validation cohort)"]
-        direction TB
-        D["Platt scaling with L2  (C = calibration_C)\nBrier decomposition feedback\n───────────────────────────\nparams learned from target labels only"]
-    end
-
-    CALIB --> E["calibrated_probability (0..1)"]
-
-    style MODEL fill:#d9d9d9,stroke:#888,stroke-dasharray:4 4
+    C --> P["adapted probability (0..1)"]
+    style M fill:#d9d9d9,stroke:#888,stroke-dasharray:4 4
 ```
 
-**What is learned from the target validation cohort:**
-- Alignment: feature-wise mean/covariance shift via PCA-CORAL or CORAL pure
-  (automatically selected by alignment sweep), empirical quantile mapping (QT),
-  or event-rate bins (WOE).
-- Calibration: intercept + slope of Platt sigmoid fitted to target labels.
-
-**What comes unchanged from the original model:**
-- All internal weights, split thresholds, and feature importance rankings.
+Prediction is inductive: a patient's prediction does not depend on the other patients in
+the batch, so single-patient inference is possible.
 
 ---
 
-## Diagram 2 — Fit / Construction flow (building the wrapper)
+## Diagram 2 — Construction (choosing the adapter and estimating its performance)
 
 ```mermaid
 flowchart TD
-    I1[Source cohort\nsource.csv] --> DP
-    I2[Target validation cohort\ntarget.csv  with labels] --> DP
-    I3["Frozen model\n(any supported backend)"] --> DP
-    I4[Config YAML] --> DP
+    I1[Source sample] --> DP
+    I2[Labelled target cohort] --> DP
+    I3[Frozen model] --> DP
+    I4[YAML config] --> DP
 
-    DP["Drift profiler\nPer-feature: drift_type taxonomy\nJoint: VIF source (only),\ncondition number, effective rank,\noptional MI matrix delta"] --> DES
+    DP["Drift profiler (audit)\nper feature: drift type\njoint: VIF, condition number, effective rank"] --> CV
 
-    DES["Designer\nDecide per-feature:\n• mask or keep\n• alignment method (PCA-CORAL k / CORAL pure)\n• QT, WOE (per-feature, if eligible)\n• calibration type & C\n\nAlignment sweep:\n  Compares CORAL pure vs PCA-CORAL k\n  on target AUROC → selects best.\n\nEvery decision → audit trail with\nalternatives considered"] --> FIT
+    CV["Selection by stratified k-fold CV (k = overfitting_check.n_splits, default 5)\nfor each of the 12 candidates: fit drift profile, Designer, aligner and\ncalibrator on the training folds; score log-loss on the held-out fold"] --> SE
 
-    FIT["Pipeline fit\n• PCA-CORAL (k from alignment sweep) or CORAL pure\n• Quantile transform\n• WOE encoder with Laplace smoothing\n• Platt calibration with L2"] --> VAL
+    SE["One-standard-error rule\nsimplest candidate with mean log-loss ≤ best + 1 SE\n(identity before designed; none before intercept, logistic, isotonic)"] --> FIT
 
-    VAL["Honest k-fold validation\noptimism_gap = in_sample_AUROC − OOF_AUROC"] --> ORA
+    FIT["Final fit of the chosen candidate on the whole target cohort\n→ adapter (.joblib)"] --> NE
 
-    ORA["Target oracle\nk-fold XGBoost on target only\n→ achievable ceiling AUROC"] --> ATT
+    NE["Nested CV estimate\nselection repeated inside 5 outer folds; outer held-out predictions →\nAUROC (fold mean), Brier, log-loss, calibration slope and intercept, ECE (10 bins)\n95% CIs: 500 bootstrap resamples stratified by fold and outcome"] --> OUT
 
-    ATT["Drift attribution\nraw model → adapted → oracle\nrecoverable_gap  with DeLong CI\nirreducible_gap  with DeLong CI\nrecovery_ratio = recoverable / total"] --> CF
-
-    CF["Counterfactual sweep\nAlternative configs near each key decision\n→ robustness evidence"] --> OUT
-
-    OUT["Outputs\n① wrapper .joblib\n② HTML report\n③ audit .yaml\n④ drift cache .csv"]
+    OUT["Outputs\n① adapter .joblib  ② HTML report  ③ audit .yaml  ④ metrics .json"]
 ```
+
+All target patients are used, whatever their missingness, because the adapter will be
+applied to all of them. The report states the cohort size, the number of events and how
+many patients have ≥ `max_missing_rate` missing predictors.
 
 ---
 
@@ -109,100 +91,79 @@ flowchart TD
 
 ```mermaid
 flowchart TB
-    TGT["Target data\n(new row)"]
+    TGT["Target data\n(new patient)"]
 
-    subgraph WRAPPER["RECAL wrapper"]
+    subgraph WRAPPER["RECAL adapter"]
         direction TB
-        AL["Alignment layer\nPCA-CORAL · QT · WOE\n(fitted on target cohort)"]
+        AL["Input transformation"]
         FM["FROZEN MODEL\nnever retrained\nweights unchanged"]
-        CL["Calibration layer\nPlatt L2\n(fitted on target cohort)"]
+        CL["Recalibration"]
         AL --> FM --> CL
     end
 
     TGT --> AL
-    CL --> PROB["calibrated_probability"]
-    FM -.->|"parallel output"| DR["Drift Report\nrecovery_ratio\noptimism_gap\nrecoverable / irreducible gap\nBrier decomposition\ndesigner audit trail\ncounterfactuals"]
+    CL --> PROB["adapted probability"]
+    WRAPPER -.->|"parallel output, built at fit time"| DR["Report\ncandidate table and choice\nexpected performance (nested CV, 95% CIs)\nintended use and limitations\nper-feature and joint drift\nDesigner decision log"]
 
     style FM fill:#d9d9d9,stroke:#888,stroke-dasharray:4 4,color:#444
     style WRAPPER fill:#f0f4ff,stroke:#5577cc
 ```
 
-The dashed border on **FROZEN MODEL** is intentional: the wrapper wraps around
-it but never reaches inside.  The drift report is a side output produced during
-fit — it does not affect inference at all.
-
 ---
 
-## Anatomy of the final wrapper
+## Anatomy of the outputs
 
-Each run produces four artefacts:
+### `output.recal_model` (`.joblib`)
 
-### `outputs/recal_models/<run_id>_<ts>.joblib`
+A serialised `SelectedAdapter` (`recal_cli/adapt_select.py`). `predict_proba(X)` accepts a
+DataFrame (columns matched by name to `adapter.schema`) or an array in schema order, and
+returns the adapted probability of the positive class. Nothing is refitted at inference.
+Valid only for new patients from the **same target population**.
 
-A serialised `AdaptedModelWrapper` object (via `joblib`).  Calling
-`.predict_proba(X_target)` on it passes rows through the alignment layer,
-through the frozen model, and through the calibration layer in one step.
-This is the only artefact you need for production inference over **new
-data from the same target domain**.
+### `output.report` (`.html`)
 
-### `outputs/reports/<run_id>_<ts>.html`
-
-A self-contained HTML file (all CSS and JS inlined, no external dependencies).
-Sections:
-
-- Executive summary — `recovery_ratio`, `optimism_gap`, green/amber/red verdict.
-- Per-feature drift — drift taxonomy, SHAP importance, alignment method chosen.
-- Joint drift — VIF source (target omitted: small cohort makes OLS singular), condition number, effective rank.
-- Drift attribution with oracle — raw / adapted / oracle AUROC, recoverable /
-  irreducible gap with 95 % DeLong CIs.
-- Designer audit trail — every decision with the alternatives considered.
-- Counterfactuals — performance under nearby alternative configs.
-- Calibration decomposition — Brier reliability / resolution / uncertainty.
-- Per-feature log — raw drift stats for every feature in the schema.
+Self-contained HTML (no external dependencies). Section 0 contains the candidate table
+(cross-validated log-loss and standard error of each candidate), the chosen adaptation
+and the reason, the expected performance in the target population with 95% CIs next to
+the frozen model, the cohort size and events, and the intended-use and limitations
+statement. The following sections contain the source-domain reference, pair diagnostics,
+per-feature and joint drift, and the Designer's decisions and rationale.
 
 ### `outputs/audit/<run_id>.yaml`
 
-Machine-readable audit trail containing:
+SHA-256 hashes of every input file, the full resolved configuration and the versions of
+critical dependencies. This supports provenance tracking; re-running a result also
+requires the same environment (`requirements-lock.txt`) and seeds.
 
-- SHA-256 hashes of every input file (model, source CSV, target CSV, schema).
-- Full `FullConfig` dump (all parameters, including defaults).
-- Designer decision log with alternatives and selection rationale.
-- Per-feature alignment method assigned and reason.
-- Versions of critical dependencies (`xgboost`, `scikit-learn`, `scipy`, etc.).
+### `output.metrics_json`
 
-Use this file to reproduce any run exactly (`--audit-replay` flag, planned).
+Every number in the report in machine-readable form, including the selection table
+(`selection`) and the nested estimate (`estimate`: point values, 95% CIs and the frozen
+model's metrics on the same folds, `raw_on_cohort`).
 
-### `outputs/cache/drift_decomposition.csv`
+### Drift cache
 
-Per-feature drift decomposition cache (LASSO + XGBoost taxonomy, six
-categories).  Computing it for ~100 features takes 2–3 minutes; subsequent
-runs reuse it instantly.  Delete the file to force recomputation.
-
-> **Note on `<ts>`:** output file stems include a `_YYYYMMDD_HHMMSS` suffix by
-> default (`output.timestamp: true`) so that successive runs never overwrite
-> each other.  Set `timestamp: false` in the config for fixed names.
+Per-feature drift decomposition results are memoised (directory set by
+`RECAL_DRIFT_CACHE_DIR`, or `recal_core.drift_csv`) so that repeated runs on the same
+data are faster.
 
 ---
 
-## Decision boundaries
+## Optional diagnostics and the legacy verdict
 
-Operational table for interpreting report metrics.  See [DRIFT_REPORT.md](DRIFT_REPORT.md)
-for metric definitions and [OVERFITTING.md](OVERFITTING.md) for the optimism
-gap in depth.
+The settings under `evaluation:` (target oracle, feature attribution, counterfactual
+sweep, Brier decomposition) add diagnostic sections to the report. They do not affect
+the selection or the estimate and are off in the shipped example configurations.
 
-| Metric | Value | Interpretation | Suggested action |
-|--------|-------|----------------|------------------|
-| `optimism_gap` | < 0.02 | Robust | Deploy wrapper with confidence |
-| `optimism_gap` | 0.02 – 0.05 | Moderate overfitting | Increase `n_target` or reduce `max_n_sweep` |
-| `optimism_gap` | > 0.05 | Suspicious | Do not deploy; collect more target data |
-| `recovery_ratio` | > 0.7 | Distributional drift dominates | Wrapper sufficient |
-| `recovery_ratio` | 0.3 – 0.7 | Mixed drift | Wrapper useful; evaluate retraining |
-| `recovery_ratio` | < 0.3 | Structural drift dominates | Retrain |
-| % features with VIF source > `delta_vif_severe` threshold | > 20 % | High multicollinearity in source | Review feature redundancy; consider dimensionality reduction |
-| Brier decomp: Δ Reliability (source → target) | large positive | Source miscalibration | Wrapper resolves this well |
-| Brier decomp: Δ Resolution (source → target) | negative | Discrimination loss | Retrain (alignment does not recover this) |
+With `recal_core.selection: designer`, RECAL reproduces the workflow of versions ≤ 0.3:
+a single designed adapter and a deploy-or-retrain verdict based on the optimism gap and
+an oracle-based recovery ratio with fixed thresholds (0.02/0.05 and 0.3/0.7). A
+preregistered evaluation on MIMIC-IV, NWICU and INSPIRE (`validation/PREREGISTRATION.md`)
+showed that this verdict is unreliable with small target cohorts: the oracle, trained on
+the same small cohort, underestimates the attainable performance and inflates the
+recovery ratio. The legacy mode is kept for comparison only; see
+[OVERFITTING.md](OVERFITTING.md) and [DRIFT_REPORT.md](DRIFT_REPORT.md).
 
 ---
 
-*For the end-to-end walkthrough see [USAGE.md](USAGE.md).
-For metric definitions see [DRIFT_REPORT.md](DRIFT_REPORT.md).*
+*For the end-to-end walkthrough see [USAGE.md](USAGE.md).*

@@ -27,7 +27,7 @@ overfitting_check:
   random_state: 42
 
 evaluation:
-  oracle_eval: true
+  oracle_eval: false   # optional diagnostic; not part of the default workflow
   oracle_cv: 5
   feature_attribution: false
   counterfactual_alternatives: 0

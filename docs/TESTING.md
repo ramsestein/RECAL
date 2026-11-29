@@ -11,7 +11,7 @@ RECAL ships **two categories of tests**:
 
 | Category | Data source | Purpose | Speed |
 |---|---|---|---|
-| **Fast / CI** | Synthetic CSVs bundled in `recal_core/tests/data/` | Verify the pipeline executes correctly on any machine | ~4 min |
+| **Fast / CI** | Synthetic data generated in the tests or bundled in `recal_core/tests/data/` | Verify the pipeline executes correctly on any machine | < 1 min |
 | **Slow / Benchmark** | Real clinical CSVs (not in repo) | Verify exact benchmark numbers (AUROC, slope, etc.) | ~5-10 min |
 
 The fast suite runs in GitHub Actions. The slow suite is run locally when the
@@ -52,67 +52,47 @@ model/aki_external.json
 
 ## 3. Running the Tests
 
-### 3.1 Fast suite (CI default)
+### 3.1 Default suite (CI)
 
 ```bash
-pytest -m "not slow"
+pytest                       # runs tests/ (testpaths in pyproject.toml)
 ```
 
-This skips the 6 benchmark-performance tests that require real drift to produce
-reliable AUROC/slope improvements.
-
-### 3.2 Slow suite (requires real data)
+### 3.2 Profiler / Designer / end-to-end suite
 
 ```bash
-pytest -m slow
+pytest recal_core/tests -m "not slow"
+pytest recal_core/tests -m slow          # needs the real SNUH/Clínic data (not distributed)
 ```
 
-### 3.3 Everything
+### 3.3 Reproducing the paper
 
 ```bash
-pytest
+python reproduce_paper.py               # Table 2 and Fig. 3 (synthetic data, ~9 min)
 ```
 
-### 3.4 Specific file
-
-```bash
-pytest recal_core/tests/test_validation_snuh_clinic.py -v
-pytest tests/test_reproduces_legacy.py -v
-```
+The evaluation on public PhysioNet databases is not part of the test suite; see
+`validation/` and the Supplementary Material of the paper.
 
 ---
 
-## 4. Current Results
+## 4. Current Results (v0.4.3)
 
-### Fast suite (`pytest -m "not slow"`)
+- `pytest` (tests/): **90 passed**, including
+  - `test_adapt_select.py` — calibrators survive pickling unchanged; the selection
+    chooses a recalibration when the frozen model is clearly miscalibrated;
+  - `test_inductive_predict.py` — predictions do not depend on the batch (regression test
+    for the transductive-aligner bug fixed in 0.3.0);
+  - `test_verdict.py` — legacy verdict rules, fold-mean AUROC, bootstrap CI and the
+    calibration-intercept estimator;
+  - `test_coral.py`, `test_joint_drift.py`, `test_select.py`, `test_new_modules.py`,
+    `test_reproduces_legacy.py` — aligners, joint drift, feature selection and legacy
+    numbers on synthetic data.
+- `pytest recal_core/tests -m "not slow"`: **70 passed, 6 deselected**.
 
-```
-145 passed, 6 deselected, 19 warnings in ~240 s
-```
-
-Breakdown:
-
-- `recal_core/tests/test_auto_adapter.py` — 3 tests (profiler, design, arrays)
-- `recal_core/tests/test_e2e_synthetic.py` — 3 tests (train XGB, full pipeline, HTML report)
-- `recal_core/tests/test_validation_snuh_clinic.py` — 17 tests (data sanity, profiler outputs, designer decisions)
-- `tests/test_reproduces_legacy.py` — 4 tests (filter count, positives, AUROC raw, AUROC PCA-CORAL)
-- Other unit tests across `recal/` and `recal_core/` — ~118 tests
-
-### Deselected / slow tests
-
-6 tests in `test_validation_snuh_clinic.py`:
-
-- `TestPipelinePerformance::test_auroc_improves`
-- `TestPipelinePerformance::test_auroc_in_expected_range`
-- `TestPipelinePerformance::test_calibration_slope_improves`
-- `TestPipelinePerformance::test_calibration_slope_in_range`
-- `TestPipelinePerformance::test_ece_improves`
-- `test_html_report_generates`
-
-These are marked `@pytest.mark.slow` because they assert that the pipeline
-**improves** AUROC, calibration slope, and ECE. With random synthetic data the
-alignment may not improve the model, so these assertions are only reliable with
-real clinical drift.
+The 6 slow tests (`test_validation_snuh_clinic.py`) assert that the legacy designed
+pipeline *improves* AUROC, slope and ECE on the real SNUH→Clínic data; with synthetic
+fallback data the improvement is not guaranteed, so they are skipped by default.
 
 ---
 
@@ -159,6 +139,10 @@ recal_core/tests/
     └── synthetic_model.json
 
 tests/
+├── test_adapt_select.py          # 0.4 selection, nested estimate, SelectedAdapter
+├── test_inductive_predict.py     # batch-independent prediction
+├── test_verdict.py               # legacy verdict and metric helpers
+├── test_coral.py · test_joint_drift.py · test_select.py · test_new_modules.py
 └── test_reproduces_legacy.py     # Exact-number regression (synthetic fallback)
 ```
 

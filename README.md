@@ -39,7 +39,7 @@ folds. Aligners are fitted once and applied to new patients without refitting.
 ## Metadata Code Table
 | Code | Description | metadata |
 |------|-------------|----------|
-|C1 |Current code version | v0.4.2
+|C1 |Current code version | v0.4.3
 |C2 |Permanent link to code/repository used for this code version | https://github.com/ramsestein/RECAL
 |C3 |Permanent link to Reproducible Capsule (archived version) | https://doi.org/10.5281/zenodo.24644313
 |C4 |Legal Code License | MIT License
@@ -200,7 +200,7 @@ If you use RECAL, please cite the software and the preprint:
   author  = {Marrero García, Ramses},
   title   = {RECAL — Recalibration \& Alignment Wrapper},
   year    = {2026},
-  version = {0.4.2},
+  version = {0.4.3},
   doi     = {10.5281/zenodo.24644313},
   license = {MIT}
 }

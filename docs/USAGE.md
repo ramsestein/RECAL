@@ -1,284 +1,174 @@
 # RECAL — Usage walkthrough
 
-> **Note (v0.4).** The default workflow selects the adaptation by cross-validated log-loss and reports a nested-CV estimate of target performance (see the README and `recal_cli/adapt_select.py`). Sections of this document on the optimism gap, recovery ratio, oracle and deploy/retrain thresholds describe the legacy mode (`recal_core.selection: designer`).
+End-to-end guide for choosing and evaluating the adaptation of a frozen model with RECAL
+(default workflow, RECAL ≥ 0.4). Assumes RECAL is installed (`pip install -e ".[dev]"`).
 
+To try it first on the shipped synthetic data:
 
-End-to-end guide for building a domain-transfer wrapper with RECAL.
-Assumes RECAL is installed (`pip install -e ".[dev]"`).
+```bash
+recal --config configs/synthetic.yaml        # XGBoost example
+recal --config configs/synthetic_mlp.yaml    # MLP example (run reproduce_paper.py once first,
+                                             # or build synthetic_data/models/nn_pipeline.joblib)
+python reproduce_paper.py                    # both, plus Table 2 and Fig. 3 of the paper
+```
 
 ---
 
-## Step 1 — Minimum file structure
+## Step 1 — Inputs
 
 ```
 inputs/
-  models/
-    your_model.json          # the frozen model (see MODEL_FORMAT.md)
-  source/
-    source.csv               # training/source cohort (no labels needed at runtime,
-                             # but needed for covariance alignment)
-  target/
-    target.csv               # target validation cohort WITH outcome labels
-  feature_schema.json        # list of numeric feature names (see below)
-configs/
-  my_run.yaml                # your run config (copy from example below)
+  models/your_model.json     # the frozen model (see MODEL_FORMAT.md)
+  source/source.csv          # sample of the source population (drift profile, alignment)
+  target/target.csv          # labelled target cohort
+  feature_schema.json        # ordered list of numeric feature names
+configs/my_run.yaml
 ```
 
-**Feature schema** — minimal JSON format:
+Feature schema — a JSON list (`["feature_a", "feature_b"]`) or a text file with one name
+per line.
 
-```json
-["feature_a", "feature_b", "feature_c"]
-```
-
-Or a text file with one feature name per line — both are accepted by the
-`schema:` key in the config.
+**How many target events?** The procedure was evaluated with cohorts of 25 to 100 events
+(see `validation/`). With fewer events the intervals are wide and their coverage has not
+been evaluated; with fewer than k events per class the nested estimate is not available
+and the report says so.
 
 ---
 
-## Step 2 — Annotated YAML configuration
+## Step 2 — Configuration
 
-Copy `configs/example_snuh_to_clinic.yaml` and edit.  Every parameter is
-documented below.
+Start from `configs/synthetic.yaml`. Main parameters:
 
 ```yaml
-# ── Model ──────────────────────────────────────────────────────────────────
 model:
-  path: inputs/models/your_model.json   # required
-  type: xgboost                         # optional: auto-detected from extension
-  # pipeline: inputs/models/your_model_pipeline.json
-  #   Path to a preprocessing pipeline JSON that transforms raw columns into
-  #   the features expected by the model (e.g. PCA + low-VIF selection).
-  #   If omitted, RECAL auto-detects any *_pipeline.json in the same folder
-  #   as the model.  Set to null to disable auto-detection.
-  # custom_loader: path/to/loader.py    # only for BYOM models (see MODEL_FORMAT.md)
+  path: inputs/models/your_model.json   # backend auto-detected from the extension
+  # pipeline: inputs/models/your_model_pipeline.json   # fixed preprocessing (optional)
+  # custom_loader: path/to/loader.py                    # BYOM only
 
-# ── Source cohort ───────────────────────────────────────────────────────────
 source:
   path: inputs/source/source.csv
-  outcome_col: label          # column name of the binary outcome (0/1)
+  outcome_col: label
   schema: inputs/feature_schema.json
 
-# ── Target validation cohort (must have outcome labels) ─────────────────────
 target:
   path: inputs/target/target.csv
   outcome_col: label
-  # unit_corrections: apply simple unit transforms before alignment
-  #   div10 → value / 10   |  mul2 → value * 2   |  abs → abs(value)
-  #   float → value * float
-  unit_corrections: {}
+  unit_corrections: {}        # optional simple unit transforms (div10, mul2, abs, float)
 
-# ── Adaptation parameters ───────────────────────────────────────────────────
 recal_core:
-  pca_k: 5              # heuristic starting k for PCA-CORAL alignment
-                        # The Designer runs a mini-sweep comparing PCA-CORAL
-                        # k = pca_k-1, pca_k, pca_k+1 vs CORAL pure on
-                        # target AUROC, selecting the best strategy.
-                        # Lower → faster, less overfitting risk
-  apply_qt: true        # add quantile transform as a candidate per feature
-  apply_woe: "auto"     # "auto" | true | false — WOE encoding for binary features
-  max_missing_rate: 0.5 # drop target rows with > 50% NaN values
-  drift_csv: outputs/cache/drift_decomposition.csv  # cache path
-                        # comment out to disable caching
+  selection: cv               # default: 12 candidates, CV log-loss, 1-SE rule, nested estimate
+                              # "designer" = legacy workflow with deploy-or-retrain verdict
+  pca_k: 5                    # starting k for PCA-CORAL in the designed transformations
+  max_n_sweep: 30
+  apply_qt: true
+  apply_woe: "auto"
+  max_missing_rate: 0.5       # patients above this missing share are counted and reported
+                              # (all patients are used for selection and estimation)
 
-# ── Overfitting check (k-fold honest validation) ───────────────────────────
 overfitting_check:
-  enabled: true
-  method: kfold         # "kfold" | "none"
-  n_splits: 5
-  random_state: 42
+  n_splits: 5                 # k of the selection CV (the nested estimate uses 5 outer folds)
+  random_state: 42            # seed of folds and bootstrap
 
-# ── Output paths ────────────────────────────────────────────────────────────
+regularization:
+  shrinkage: "auto"           # covariance shrinkage for CORAL / PCA-CORAL (Ledoit-Wolf)
+  woe_smoothing: 0.5
+
+evaluation:                   # optional diagnostics; do not affect selection or estimate
+  oracle_eval: false
+  feature_attribution: false
+  counterfactual_alternatives: 0
+  brier_decompose: true
+
 output:
   report: outputs/reports/my_run.html
   recal_model: outputs/recal_models/my_run.joblib
   metrics_json: outputs/reports/my_run.metrics.json
-  source_name: "Source"   # label shown in the report
+  source_name: "Source"
   target_name: "Target"
-  timestamp: true         # true (default) → appends _YYYYMMDD_HHMMSS to every
-                          # output file stem so concurrent runs never overwrite
-                          # each other.  Set to false for fixed, predictable names.
-
-# ── Joint drift thresholds ──────────────────────────────────────────────────
-# Controls the VIF-based multicollinearity analysis (source cohort only).
-# Target VIF is not computed because small target cohorts (n ≤ p) make OLS
-# singular, producing unreliable values.
-joint_drift:
-  delta_vif_warn: 5           # absolute VIF source ≥ this → WATCH
-  delta_vif_severe: 10        # absolute VIF source ≥ this → SEVERE
-  compute_mi_matrix: false    # true → O(p²) MI matrix delta (slow, optional)
-  severe_share_threshold: 0.20  # > 20% SEVERE features → retraining recommended
-
-# ── Regularisation ──────────────────────────────────────────────────────────
-regularization:
-  shrinkage: "auto"   # covariance shrinkage for CORAL/PCA-CORAL
-                      # "auto" = Ledoit-Wolf  |  float ∈ [0,1]  |  null = legacy
-  calibration_C: 1.0  # Platt L2 inverse strength
-                      # lower → stronger regularisation (safer with small n_target)
-  woe_smoothing: 0.5  # Laplace smoothing for WOE bins
-                      # 0.5 = Jeffreys prior; increase if target n is small
-
-# ── Optional evaluations ────────────────────────────────────────────────────
-evaluation:
-  oracle_eval: true               # train oracle XGBoost on target (k-fold)
-  oracle_cv: 5                    # folds for the oracle
-  feature_attribution: true       # per-feature attribution of the recoverable gap
-  feature_attribution_top_n: 10   # show top-N features in attribution chart
-  counterfactual_alternatives: 3  # alternatives per key designer decision
-  brier_decompose: true           # decompose Brier score (reliability/resolution)
+  timestamp: true             # append _YYYYMMDD_HHMMSS so runs never overwrite each other
 ```
 
-**Skip expensive evaluations** when iterating quickly:
-
-```yaml
-evaluation:
-  oracle_eval: false
-  feature_attribution: false
-  counterfactual_alternatives: 0
-  brier_decompose: false
-```
-
-Or pass `--skip-expensive` on the CLI (equivalent shorthand).
+Every parameter is validated against `recal_cli/config_schema.py`.
 
 ---
 
-## Step 3 — Run the CLI
+## Step 3 — Run
 
 ```bash
-# Standard run
+recal --config configs/my_run.yaml
+# equivalently
 python -m recal_cli.run --config configs/my_run.yaml
 
-# Skip oracle + attribution (faster iteration)
-python -m recal_cli.run --config configs/my_run.yaml --skip-expensive
+# override a parameter without editing the YAML
+recal --config configs/my_run.yaml --override recal_core.pca_k=8
 
-# Override a parameter without editing the YAML
-python -m recal_cli.run --config configs/my_run.yaml --override recal_core.pca_k=8
-
-# Disable k-fold CV
-python -m recal_cli.run --config configs/my_run.yaml --no-cv
+# skip the optional diagnostics
+recal --config configs/my_run.yaml --skip-expensive
 ```
 
-Console output shows progress section by section.  Total wall time for ~100
-features on a modern laptop: ~5 min cold (first drift cache build), ~90 s warm.
+Running time depends on the number of features and on the cohort size, because the
+selection is repeated inside each outer fold of the nested estimate: each synthetic
+example (50 features, 150 target patients) takes about 4–5 minutes on a laptop.
 
 ---
 
-## Step 4 — Interpreting the HTML report
+## Step 4 — Reading the report
 
-Open `outputs/reports/my_run.html` in any browser.  The sections appear in
-this order; read them in the same order.
+Open the HTML report in a browser. Read section 0 first.
 
-### 4.1 Executive summary
+**Selected adaptation and expected performance.**
 
-**The two numbers that matter first:**
+- *Candidate table* — cross-validated log-loss and its standard error for each of the 12
+  candidates; the best candidate and the chosen one are marked. The chosen candidate is
+  the simplest within one standard error of the best, so it is often the untouched model
+  or an intercept-only recalibration when the cohort is small.
+- *Expected performance in the target population* — AUROC, Brier score, log-loss,
+  calibration slope, calibration intercept and ECE of the adapted model, estimated by
+  nested cross-validation with 95% intervals, next to the frozen model on the same folds.
+  These values are out-of-fold: no patient contributed to choosing or fitting the adapter
+  that predicted it.
+- *Cohort* — number of patients and events, and how many patients have high
+  missingness.
+- *Intended use and limitations.*
 
-| Key metric | Where to look | Good range |
-|------------|---------------|------------|
-| `recovery_ratio` | Top of summary | > 0.7 |
-| `optimism_gap` | Below recovery_ratio | < 0.02 |
+How to use these numbers: they describe how the adapted model is expected to perform in
+the population the cohort represents. Whether that is good enough for a given clinical
+use is a decision for the clinical team. Two cautions from the evaluation on public
+databases: the intervals tended to be narrower than nominal (coverage 62–92% depending
+on metric and cohort size), and logistic recalibration alone was a strong competitor.
 
-The summary shows a green / amber / red verdict box.  Green means the wrapper
-is safe to use.  Amber means proceed with caution (read the details).  Red
-means retraining is recommended — read the decision boundary table in
-[ARCHITECTURE.md](ARCHITECTURE.md#decision-boundaries).
-
-### 4.2 Per-feature drift
-
-A table with every feature, its drift type (one of six categories), SHAP
-importance in the original model, and the alignment method the designer
-selected.  Features flagged SEVERE (ΔVIF > `delta_vif_severe`) are highlighted.
-
-### 4.3 Joint drift
-
-Covariance structure analysis: VIF per feature for the **source cohort only**
-(target VIF is omitted — small target cohorts make OLS underdetermined), overall
-condition number, and effective rank.  If `compute_mi_matrix: true`, a mutual
-information delta matrix is also shown.
-
-### 4.4 Drift attribution with oracle
-
-Three AUROC bars:
-
-1. **Raw model** — frozen model, no adaptation, on target.
-2. **RECAL model** — after full wrapper, on target.
-3. **Oracle** — XGBoost re-trained on target in k-fold (theoretical ceiling).
-
-From these three numbers:
-
-- `recoverable_gap` = Adapted − Raw (what the wrapper gains).
-- `irreducible_gap` = Oracle − Adapted (what cannot be recovered without
-  retraining).
-- `recovery_ratio` = recoverable / (recoverable + irreducible).
-
-All with 95 % DeLong confidence intervals.
-
-### 4.5 Designer audit trail
-
-Every decision the designer made, the alternatives it evaluated, and the
-reason for the final choice.  Backed by the `outputs/audit/<run_id>.yaml`.
-
-### 4.6 Counterfactuals
-
-Performance under alternative configurations close to the chosen one.
-Use this to check whether results are stable or highly sensitive to a
-specific design choice.
-
-### 4.7 Calibration decomposition
-
-Brier score decomposed into **reliability** (calibration error),
-**resolution** (sharpness), and **uncertainty** (irreducible noise).
-Shown for source and target before/after calibration.
-
-### 4.8 Per-feature log
-
-Raw drift statistics for every feature: mean shift, variance ratio, KS
-statistic, CORAL recovery, alignment method applied.
+**Drift sections.** Per-feature drift type, joint drift (VIF on the source, condition
+number, effective rank) and the Designer's decisions explain *where* the populations
+differ. They are an audit, not a verdict: drift in a feature does not by itself mean the
+model fails.
 
 ---
 
-## Step 5 — Using the serialised wrapper for inference
-
-After a successful run, the wrapper at `outputs/recal_models/my_run.joblib`
-is ready for inference on **new data from the same target domain** (not a
-third, unseen domain).
+## Step 5 — Inference with the adapter
 
 ```python
 import joblib
 import pandas as pd
 
-# Load the wrapper built in the previous run
-wrapper = joblib.load("outputs/recal_models/my_run.joblib")
-
-# Load new target-domain data (same feature schema, no labels needed)
-X_new = pd.read_csv("inputs/target/new_batch.csv")[wrapper.schema]
-
-# Get calibrated probabilities
-proba = wrapper.predict_proba(X_new)   # shape (n,) — probability of positive class
-print(proba[:5])
+adapter = joblib.load("outputs/recal_models/my_run.joblib")
+X_new = pd.read_csv("inputs/target/new_batch.csv")   # same features; no labels needed
+p = adapter.predict_proba(X_new)                       # columns matched by adapter.schema
+print(adapter.choice, p[:5])
 ```
 
-**Important caveats:**
-
-- `wrapper.schema` is the list of feature names the pipeline was built on.
-  New data must contain exactly those columns.
-- The wrapper is valid only for data from the **same target distribution**.
-  A deployment drift from the original target would require a new RECAL run.
-- If the model was not re-trained, predictions remain limited by the frozen
-  model's discriminative ability.
+- The adapter is valid only for patients from the **same target population**. A new
+  population requires a new run.
+- Nothing is refitted at inference; a single patient can be predicted.
 
 ---
 
-## Step 6 — Reproducible re-runs from the audit YAML
+## Step 6 — Provenance and re-runs
 
-Every run writes `outputs/audit/<run_id>.yaml` with SHA-256 hashes of all
-inputs and the full resolved config.  To reproduce a run exactly:
-
-1. Verify that your input files still match the stored hashes.
-2. Copy the `config` section from the YAML back into a new YAML file, or
-   pass the audit YAML directly (replay flag planned for v0.3).
-3. Run with the same Python environment (dependency versions are recorded in
-   the audit YAML under `dependencies`).
+Each run writes `outputs/audit/<run_id>.yaml` with SHA-256 hashes of all inputs, the full
+resolved configuration and dependency versions. To re-run a result: check that the input
+hashes match, use the same configuration (including `random_state`) and install the
+environment from `requirements-lock.txt`.
 
 ---
 
-*See [ARCHITECTURE.md](ARCHITECTURE.md) for the system design and
-[DRIFT_REPORT.md](DRIFT_REPORT.md) for metric definitions.*
+*See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.*
