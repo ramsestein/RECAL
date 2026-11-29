@@ -2,166 +2,84 @@
 
 [![CI](https://github.com/ramsestein/RECAL/actions/workflows/ci.yml/badge.svg)](https://github.com/ramsestein/RECAL/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10%20|%203.11%20|%203.12-blue.svg)](pyproject.toml)
+[![Python](https://img.shields.io/badge/python-3.10–3.13-blue.svg)](pyproject.toml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24644313.svg)](https://doi.org/10.5281/zenodo.24644313)
 
-**Recalibrate and align frozen binary predictive models across clinical domains without retraining.**
+**Audited selection of recalibration and alignment for frozen binary clinical models.**
 
-Wrap a frozen binary predictive model (XGBoost / sklearn / Keras / PyTorch / BYOM)
-so it works on a new target domain — and produce an honest report that tells
-you whether the wrapper is enough or you need to retrain.
+RECAL wraps a frozen binary model (XGBoost / scikit-learn / Keras / PyTorch / BYOM) without
+retraining it and answers two questions about a labelled target cohort:
 
----
+1. **Which adaptation fits this population best?** RECAL compares 12 candidates — 3 input
+   transformations × 4 recalibrations — by cross-validated log-loss and picks the simplest one
+   within one standard error of the best.
+2. **How will the adapted model perform here?** RECAL estimates AUROC, Brier score, log-loss,
+   calibration slope and intercept and ECE of the *whole procedure* (selection included) by
+   nested cross-validation, with 95% bootstrap intervals, next to the frozen model.
 
-## What problem this solves
-
-A collaborator shares a model developed at hospital A. The model performs well
-in its original population, but when deployed at hospital B it fails: covariate
-distributions shift, prevalence changes, monitoring practices differ, and
-missingness patterns no longer match the training environment.
-
-The practical problem is usually twofold:
-
-1. **You do not have enough local data to properly retrain the model.**  
-   You may have enough data to audit and evaluate performance degradation, but
-   not enough to develop and validate a fully new model with confidence.
-
-2. **The original model collapses in your population.**  
-   In many real-world settings, naïvely deploying the external model is simply
-   unsafe. If large-scale local training data were available, it would often be
-   preferable to train a local model directly rather than attempting marginal
-   fine-tuning of the imported one.
-
-RECAL is designed specifically for this scenario.
-
-Instead of modifying the original model weights, RECAL places an auditable and
-interpretable wrapper around the frozen model. RECAL's alignment layer uses
-feature-based transformations (e.g. PCA-CORAL) that also appear in existing
-domain-adaptation toolboxes such as the *ADAPT* library (de Mathelin *et al.*,
-2021). The key difference is not the algorithmic family — it is the **workflow
-constraint and the decision artefact**:
-
-1. **Frozen-model constraint.** RECAL treats the model as a black box and never
-   requires the original training data. You only need a small labelled validation
-   cohort from the target domain.
-
-2. **Decision artefact.** ADAPT is a collection of ~30 algorithms; it does not
-   tell you *whether* to deploy the adapted model. RECAL computes an **honest
-   optimism gap** (in-sample vs. cross-validated out-of-fold) and a
-   **recoverable/irreducible gap decomposition** (against a target-trained oracle
-   ceiling), producing a verifiable verdict: *deploy the wrapper* or *retrain*.
-
-In short: RECAL is not a replacement for domain-adaptation algorithms; it is a
-**wrapper and audit layer** that uses some of the same algorithmic building
-blocks but adds the missing link — a principled decision on whether the wrapper
-is sufficient.
-
-The framework first performs a
-structured data audit to identify *why* the model fails in the target
-population: which variables drift, whether the drift is clinically meaningful
-or merely acquisition-related, and which differences represent true population
-variation versus spurious dataset effects.
-
-Based on this audit, RECAL applies controlled transformations around the model
-(input alignment, feature harmonization, calibration, and distribution-aware
-corrections) to determine whether the observed degradation can be recovered
-without retraining.
-
-Importantly, the objective is **not** to erase all drift. Some differences
-between populations are real and should remain. The goal is to isolate and
-correct the *recoverable* component of the drift — the part caused by
-measurement practices, missingness mechanisms, preprocessing mismatches, or
-other non-physiological biases — while preserving genuine clinical differences
-between populations.
-
-The final outcome is not just a corrected prediction pipeline, but a quantified
-decision:
-
-- **Recoverable drift:** the wrapper successfully restores acceptable
-  performance, suggesting that the external model remains transferable after
-  alignment.
-
-- **Structural drift:** performance cannot be recovered without substantial
-  adaptation, indicating that the target population is fundamentally different
-  and that local retraining or redesign is necessary.
+RECAL does **not** decide whether to deploy the model or retrain it; that decision is the
+clinical team's, informed by the estimate. It reuses established algorithms (CORAL, PCA-CORAL,
+quantile transform, WOE, Platt, isotonic); its contribution is the selection-and-estimation
+workflow and its audit trail.
 
 ---
+
+## Candidates
+
+| Input transformation | Recalibration |
+|---|---|
+| `identity` — inputs untouched | `none` |
+| `designed` — per-feature masking / quantile transform + PCA-CORAL or CORAL, decided by the Designer | `intercept` (calibration-in-the-large) |
+| `designed_drift` — as above, informed by a per-feature drift decomposition (can add WOE) | `logistic` (Platt) |
+| | `isotonic` |
+
+Every candidate, including the Designer's decisions, is fitted inside the cross-validation
+folds. Aligners are fitted once and applied to new patients without refitting.
+
 ## Metadata Code Table
-| Code | Description | metadata | 
+| Code | Description | metadata |
 |------|-------------|----------|
-|C1 |Current code version | v0.2.2
-|C2 |Permanent link to code/repository used for this code version	| https://github.com/ramsestein/RECAL
-|C3 |Permanent link to Reproducible Capsule (archived version) | https://doi.org/10.5281/zenodo.20637830
+|C1 |Current code version | v0.4.2
+|C2 |Permanent link to code/repository used for this code version | https://github.com/ramsestein/RECAL
+|C3 |Permanent link to Reproducible Capsule (archived version) | https://doi.org/10.5281/zenodo.24644313
 |C4 |Legal Code License | MIT License
-|C5 |Code versioning system used	| git
-|C6 |Software code languages, tools, and services used | Python (3.10–3.12); NumPy, SciPy, scikit-learn, XGBoost; optional TensorFlow/Keras and PyTorch; GitHub Actions (CI)
-|C7 |Compilation requirements, operating environments & dependencies	| Python ≥ 3.10; cross-platform; dependencies pinned in pyproject.toml; install via pip
+|C5 |Code versioning system used | git
+|C6 |Software code languages, tools, and services used | Python (3.10–3.13); NumPy, SciPy, pandas, scikit-learn, XGBoost, SHAP, POT, PyYAML, Typer, matplotlib, PyArrow; optional TensorFlow/Keras and PyTorch; optional validation group: SKADA, statsmodels, DuckDB, indexed_gzip; GitHub Actions (CI)
+|C7 |Compilation requirements, operating environments & dependencies | Python ≥ 3.10; cross-platform; minimum versions in pyproject.toml, exact versions in requirements-lock.txt; install via pip
 |C8 |If available, link to developer documentation/manual | https://github.com/ramsestein/RECAL/tree/main/docs
-|C9 |Support email for questions	| rmarrero@clinic.cat
-
-## How it works
-
-```mermaid
-flowchart TB
-    TGT["Target data\n(new row)"]
-
-    subgraph WRAPPER["RECAL wrapper"]
-        direction TB
-        AL["Alignment layer\nPCA-CORAL · CORAL pure · QT · WOE\n(fitted on target cohort)\n\nStrategy auto-selected by alignment sweep\non target AUROC"]
-        FM["FROZEN MODEL\nnever retrained\nweights unchanged"]
-        CL["Calibration layer\nPlatt L2\n(fitted on target cohort)"]
-        AL --> FM --> CL
-    end
-
-    TGT --> AL
-    CL --> PROB["calibrated_probability"]
-    FM -.->|"parallel output"| DR["Drift Report\nrecovery_ratio · optimism_gap\nrecoverable / irreducible gap\naudit trail · counterfactuals"]
-
-    style FM fill:#d9d9d9,stroke:#888,stroke-dasharray:4 4,color:#444
-    style WRAPPER fill:#f0f4ff,stroke:#5577cc
-```
-
-The dashed border on **FROZEN MODEL** is intentional: the wrapper wraps
-around it but never reaches inside.  For the full design with fit-time and
-inference-time diagrams see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+|C9 |Support email for questions | rmarrero@clinic.cat
 
 ---
 
 ## Quick start
 
 ```bash
-# 1. Install from GitHub (no clone needed)
-pip install git+https://github.com/ramsestein/RECAL.git
+pip install git+https://github.com/ramsestein/RECAL.git      # or: pip install -e ".[dev]"
 
-# Or clone and install in editable mode for development
-pip install -e ".[dev]"
-
-# 2. Prepare inputs
-#   inputs/models/your_model.json   — frozen model (XGB / sklearn / Keras / torch / BYOM)
-#   inputs/source/source.csv       — source cohort (for distribution alignment)
-#   inputs/target/target.csv       — target validation cohort (must have labels)
-#   inputs/feature_schema.json     — ordered list of feature names
-
-# 3. Copy the example config and edit paths
-cp configs/example_snuh_to_clinic.yaml configs/my_run.yaml
-
-# 4. Run
-recal --config configs/my_run.yaml
-# or equivalently:
-python -m recal_cli.run --config configs/my_run.yaml
-
-# Faster iteration (skip oracle + attribution)
-recal --config configs/my_run.yaml --skip-expensive
-
-# Override a single parameter without editing the YAML
+# Inputs: frozen model, source cohort (drift profile + alignment), labelled target cohort,
+# feature schema (ordered list of feature names)
+cp configs/synthetic.yaml configs/my_run.yaml                # edit paths
+recal --config configs/my_run.yaml                           # or: python -m recal_cli.run --config ...
 recal --config configs/my_run.yaml --override recal_core.pca_k=8
-
-The Designer automatically compares PCA-CORAL (with k around the heuristic)
-against CORAL pure via a mini-sweep on target AUROC, selecting whichever
-performs best. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 ```
 
-For the full walkthrough — including how to interpret every section of the
-report — see [docs/USAGE.md](docs/USAGE.md).
+Inference on new patients from the same target domain:
+
+```python
+import joblib
+adapter = joblib.load("outputs/recal_models/<run>.joblib")
+p = adapter.predict_proba(X_new)
+```
+
+### Reproduce the paper
+
+```bash
+python reproduce_paper.py      # Table 2 and Fig. 3 (XGBoost and MLP synthetic examples), ~9 min on a laptop
+```
+
+The evaluation on public PhysioNet databases (MIMIC-IV, NWICU, INSPIRE, eICU-CRD) — preregistered
+protocol, amendments, harmonisation, training code and seeds — is in [`validation/`](validation/).
+Data, derived data and trained models are not redistributed; credentialed users regenerate them.
 
 ---
 
@@ -169,29 +87,22 @@ report — see [docs/USAGE.md](docs/USAGE.md).
 
 | Output | Description |
 |--------|-------------|
-| `outputs/recal_models/<run_id>_<ts>.joblib` | Callable wrapper — load with `joblib.load()` and call `.predict_proba(X_target)` for production inference |
-| `outputs/reports/<run_id>_<ts>.html` | Self-contained HTML report with all sections: drift, attribution, audit trail, calibration decomposition, counterfactuals |
-| `outputs/audit/<run_id>.yaml` | SHA-256 hashes of every input, full config, designer decisions, dependency versions — for exact reproducibility |
+| `outputs/recal_models/<run>.joblib` | The chosen adapter — `.predict_proba(X)` for inference |
+| `outputs/reports/<run>.html` | Self-contained report: candidate table and choice, expected performance in the target population with 95% CIs, intended use and limitations, per-feature and joint drift, Designer decision log |
+| `outputs/audit/<run>.yaml` | SHA-256 hashes of every input, full configuration and dependency versions (provenance) |
+| `metrics.json` (path set in the config) | All numbers in the report, machine-readable |
 
-Output file names include a `_YYYYMMDD_HHMMSS` timestamp by default (`output.timestamp: true` in the config) so that successive runs never overwrite each other.  Set `timestamp: false` for fixed, predictable names.
+All target patients are used whatever their missingness; the report states the cohort size, the
+number of events and how many patients have ≥ 50% missing predictors. The estimate has only been
+evaluated with cohorts of 25–100 events; with fewer events, intervals are wide and unvalidated.
 
----
+### Legacy verdict
 
-## Decision boundaries
-
-Use these two metrics first when reading the report:
-
-| Metric | Value | Interpretation | Action |
-|--------|-------|----------------|--------|
-| `optimism_gap` | < 0.02 | Robust | Deploy wrapper with confidence |
-| `optimism_gap` | 0.02 – 0.05 | Moderate | Increase `n_target` or reduce `max_n_sweep` |
-| `optimism_gap` | > 0.05 | Suspicious | Do not deploy; collect more target data |
-| `recovery_ratio` | > 0.7 | Distributional drift | Wrapper sufficient |
-| `recovery_ratio` | 0.3 – 0.7 | Mixed drift | Wrapper useful; evaluate retraining |
-| `recovery_ratio` | < 0.3 | Structural drift | Retrain |
-
-Full table (including joint drift and Brier decomposition signals) in
-[docs/ARCHITECTURE.md — Decision boundaries](docs/ARCHITECTURE.md#decision-boundaries).
+The deploy-or-retrain verdict of versions ≤ 0.3 (optimism gap, oracle-based recovery ratio,
+fixed thresholds) is available only with `recal_core.selection: designer`. It is not part of the
+default workflow: a preregistered evaluation showed it was unreliable with small target cohorts
+(see `validation/` and docs/CHANGELOG.md). docs/OVERFITTING.md and docs/DRIFT_REPORT.md describe
+that legacy mode.
 
 ---
 
@@ -203,19 +114,17 @@ recal_cli/            Public CLI package
   ├── data_loader.py          CSV/parquet → CohortPair
   ├── config_schema.py        YAML validation (all parameters documented)
   ├── pipeline_preprocessor.py  Applies *_pipeline.json before schema alignment
-  ├── cross_validate.py       Honest k-fold (optimism gap)
-  ├── drift_compute.py        Per-feature drift decomposition (six-category taxonomy)
+  ├── adapt_select.py         Candidates, CV selection (1-SE), nested estimate
+  ├── drift_compute.py        Per-feature drift decomposition 
   ├── joint_drift.py          VIF / condition number / effective rank analysis
-  ├── drift_attribution.py    Recoverable vs irreducible gap with DeLong CIs
-  ├── counterfactuals.py      Alternative config sweep
-  ├── oracle.py               Target oracle (k-fold ceiling)
   └── run.py                  End-to-end orchestrator
 
 recal_core/           Internals (profiler, designer, pipeline, reporter)
 recal/                Public library: alignment, calibration, drift, data loaders,
                       feature selection, model wrappers, CLI entry point
 
-configs/              Your YAML run configurations
+configs/              YAML configurations (synthetic.yaml, synthetic_mlp.yaml)
+validation/           Preregistered evaluation on PhysioNet databases
 inputs/               Your models, datasets and feature schema
 outputs/              Reports + serialised wrappers + drift cache
 docs/                 Extended documentation
@@ -238,13 +147,31 @@ See [docs/MODEL_FORMAT.md](docs/MODEL_FORMAT.md) for full details and examples.
 
 ---
 
+## Supported model formats
+
+| Extension | Backend | Notes |
+|---|---|---|
+| `.json` `.ubj` `.bin` | XGBoost | Native NaN handling. Recommended. |
+| `.joblib` `.pkl` | sklearn / `.predict_proba()` | |
+| `.h5` `.keras` | Keras / TensorFlow | NaNs imputed to 0. |
+| `.pt` `.pth` | PyTorch (`torch.save(model)`) | Full model required, not state_dict. |
+| **BYOM** | Anything | Your `.py` with `def load_model(path):` |
+
+See [docs/MODEL_FORMAT.md](docs/MODEL_FORMAT.md) for full details and examples.
+
+---
+
 ## Limitations
 
-- Binary outcomes only (label ∈ {0, 1}).
-- Numeric features only — encode categoricals upstream.
-- The wrapper does **not** fix structural drift (changed feature–outcome
-  relationships); only retraining can.
-- Requires outcome labels in the target cohort (validation, not blind inference).
+- Binary outcomes only (label ∈ {0, 1}); numeric features only — encode categoricals upstream.
+- Needs a sample of the source population and a labelled target cohort.
+- No adapter fixes structural drift (changed feature–outcome relationships); the estimate shows
+  what remains.
+- The estimate refers to the population represented by the target cohort; RECAL does not monitor
+  drift after deployment.
+- In the independent eICU-CRD evaluation the selected adaptation improved log-loss over the
+  frozen model only slightly and did not beat Platt recalibration alone; the coverage of the 95%
+  intervals was below nominal.
 
 ---
 
@@ -255,8 +182,8 @@ See [docs/MODEL_FORMAT.md](docs/MODEL_FORMAT.md) for full details and examples.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Mental model, 3 Mermaid diagrams, anatomy of outputs, decision boundaries |
 | [docs/USAGE.md](docs/USAGE.md) | End-to-end walkthrough: setup → config → run → interpret → infer → reproduce |
 | [docs/MODEL_FORMAT.md](docs/MODEL_FORMAT.md) | All supported backends, saving instructions, BYOM skeleton |
-| [docs/OVERFITTING.md](docs/OVERFITTING.md) | Optimism gap: definition, thresholds, mitigation strategies |
-| [docs/DRIFT_REPORT.md](docs/DRIFT_REPORT.md) | Every metric in the report: definition, formula, thresholds |
+| [docs/OVERFITTING.md](docs/OVERFITTING.md) | Legacy verdict mode (`selection: designer`): optimism gap |
+| [docs/DRIFT_REPORT.md](docs/DRIFT_REPORT.md) | Drift metrics in the report; verdict thresholds apply to the legacy mode only |
 | [docs/TESTING.md](docs/TESTING.md) | Test suite overview, running instructions, synthetic vs real data |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | Version history and notable changes |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Guidelines for contributors |
@@ -266,19 +193,20 @@ See [docs/MODEL_FORMAT.md](docs/MODEL_FORMAT.md) for full details and examples.
 
 ## Citation
 
-If you use RECAL in your work, please cite:
+If you use RECAL, please cite the software and the preprint:
 
 ```bibtex
 @software{marrero_garcia_recal_2026,
   author  = {Marrero García, Ramses},
-  title   = {RECAL — Recalibration & Alignment Wrapper},
+  title   = {RECAL — Recalibration \& Alignment Wrapper},
   year    = {2026},
-  version = {0.2.2},
+  version = {0.4.2},
+  doi     = {10.5281/zenodo.24644313},
   license = {MIT}
 }
 ```
 
+Marrero García, R. (2026). RECAL: Audited recalibration and alignment of frozen clinical predictive
+models [Preprint]. SSRN. https://doi.org/10.2139/ssrn.7382597
+
 See [CITATION.cff](CITATION.cff) for the full citation metadata.
-
----
-

@@ -1,5 +1,8 @@
 # RECAL — Drift report metrics reference
 
+> **Note (v0.4).** The default workflow selects the adaptation by cross-validated log-loss and reports a nested-CV estimate of target performance (see the README and `recal_cli/adapt_select.py`). Sections of this document on the optimism gap, recovery ratio, oracle and deploy/retrain thresholds describe the legacy mode (`recal_core.selection: designer`).
+
+
 Every metric in the HTML report and the `metrics.json` output is explained
 here: what it is, how it is computed, how to interpret it, and what thresholds
 to use.

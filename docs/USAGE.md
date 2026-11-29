@@ -1,5 +1,8 @@
 # RECAL — Usage walkthrough
 
+> **Note (v0.4).** The default workflow selects the adaptation by cross-validated log-loss and reports a nested-CV estimate of target performance (see the README and `recal_cli/adapt_select.py`). Sections of this document on the optimism gap, recovery ratio, oracle and deploy/retrain thresholds describe the legacy mode (`recal_core.selection: designer`).
+
+
 End-to-end guide for building a domain-transfer wrapper with RECAL.
 Assumes RECAL is installed (`pip install -e ".[dev]"`).
 

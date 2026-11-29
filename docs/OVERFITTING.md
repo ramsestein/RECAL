@@ -1,5 +1,8 @@
 # RECAL — Overfitting control and the optimism gap
 
+> **Note (v0.4).** The default workflow selects the adaptation by cross-validated log-loss and reports a nested-CV estimate of target performance (see the README and `recal_cli/adapt_select.py`). Sections of this document on the optimism gap, recovery ratio, oracle and deploy/retrain thresholds describe the legacy mode (`recal_core.selection: designer`).
+
+
 The mask-size selector (the *sweep*) searches over subsets of features to
 maximise adaptation performance on the target labels.  Because it optimises
 against those same labels, it can memorise noise — the adapted AUROC looks
