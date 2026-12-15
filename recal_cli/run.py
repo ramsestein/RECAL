@@ -532,7 +532,8 @@ def run(cfg: FullConfig, run_cv: bool = True, skip_expensive: bool = False) -> d
     }
 
     # 5. Honest cross-validation
-    if run_cv and cfg.overfitting_check.enabled and cfg.overfitting_check.method == "kfold":
+    legacy = cfg.recal_core.selection == "designer"
+    if legacy and run_cv and cfg.overfitting_check.enabled and cfg.overfitting_check.method == "kfold":
         print(f"\n[5/6] Honest CV k={cfg.overfitting_check.n_splits}…")
         def _fold_drift(pair_train):
             # Same drift-decomposition step as the in-sample fit, on the fold's training
@@ -576,8 +577,9 @@ def run(cfg: FullConfig, run_cv: bool = True, skip_expensive: bool = False) -> d
         cv_serializable["oof_auroc_ci"] = list(cv_res["oof_auroc_ci"])
         out["cv"] = cv_serializable
     else:
-        print("\n[5/6] Honest CV: SKIPPED")
-        out["cv"] = None
+        print("\n[5/6] Legacy optimism-gap CV: " + ("SKIPPED" if legacy else "not run (selection: cv)"))
+        if legacy:
+            out["cv"] = None
         cv_res = None
         oof_scores = None
 
@@ -772,7 +774,6 @@ def run(cfg: FullConfig, run_cv: bool = True, skip_expensive: bool = False) -> d
     # Deploy-or-retrain verdict: legacy (≤ 0.3, selection="designer") only. Not validated;
     # removed as a claim in 0.4.
     verdict = None
-    legacy = cfg.recal_core.selection == "designer"
     if legacy and oof_scores is not None and oracle_result is not None:
         try:
             from recal_cli.verdict import (
@@ -807,9 +808,10 @@ def run(cfg: FullConfig, run_cv: bool = True, skip_expensive: bool = False) -> d
         from recal_cli.verdict import decide
         verdict = decide(int(pair_filt.y_t.sum()), m_raw["auroc"], m_adapted["auroc"],
                          np.nan, None, None, np.nan)
-    out["verdict"] = verdict
-
-    out["oracle"] = {k: v for k, v in oracle_result.items() if k != "oof_scores"} if oracle_result else None
+    if legacy:
+        out["verdict"] = verdict
+    if oracle_result:   # optional diagnostic, only when evaluation.oracle_eval is on
+        out["oracle"] = {k: v for k, v in oracle_result.items() if k != "oof_scores"}
     out["drift_decomp"] = drift_decomp
     out["feature_attribution"] = feature_attr
     out["counterfactuals"] = counterfactuals
@@ -841,9 +843,11 @@ def run(cfg: FullConfig, run_cv: bool = True, skip_expensive: bool = False) -> d
               f"{cfg.recal_core.max_missing_rate:.0%} missing predictors)")
         res = adapt(pair, model, schema, drift_fn=_drift_for if drift_kwargs else None,
                     n_splits=cfg.overfitting_check.n_splits, seed=cfg.overfitting_check.random_state,
-                    pca_k=cfg.recal_core.pca_k, max_n_sweep=cfg.recal_core.max_n_sweep)
+                    pca_k=cfg.recal_core.pca_k, max_n_sweep=cfg.recal_core.max_n_sweep,
+                    n_repeats=cfg.recal_core.nested_repeats, n_boot=cfg.recal_core.n_boot)
         selected = res["adapter"]
-        est = {k: v for k, v in res["estimate"].items() if k not in ("oof_scores", "fold_ids")}
+        est = {k: v for k, v in res["estimate"].items()
+               if k not in ("oof_scores", "fold_ids", "oof_scores_repeat0")}
         out["selection"] = {"chosen": list(res["selection"]["chosen"]), "reason": res["selection"]["reason"],
                             "table": res["selection"]["table"], "n_target": int(len(pair.y_t)),
                             "n_events": int(pair.y_t.sum()), "n_high_missing": n_high_missing,

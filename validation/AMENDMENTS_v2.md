@@ -64,3 +64,77 @@ reported as not feasible.
 - RECAL **v0.4.0** (tag `v0.4.0`).
 - Experiment: `validation/run_validation_v2.py`. Its integration and timing were checked
   only on randomly generated data of the same shape.
+
+---
+
+## Amendment B2 — evaluation of the released version, RECAL 0.4.4 (2026-12-15)
+
+Registered before any run of RECAL 0.4.4 on eICU-CRD or on the development databases. The
+eICU-CRD data have already been analysed once with RECAL 0.4.0 (B1); the runs below are
+therefore a **post hoc confirmation** of the released version, not a new blind test. Their
+results will be reported in full next to the 0.4.0 results, whatever they show.
+
+### B2.1 Why
+
+The peer review of the manuscript pointed out that the independent evaluation used 0.4.0,
+whereas the released software is later: 0.4.1 removed a row filter (patients with ≥ 50 %
+missing predictors were excluded from selection and estimation), 0.4.2 enabled the designed
+transformations for models without feature importances, and the reviewers asked for
+intervals that reflect the variability of the procedure.
+
+### B2.2 Software
+
+- RECAL **v0.4.4** (tag `v0.4.4`; the commit hash is recorded in B2.6 before the first run).
+- Changes with respect to v0.4.0 that can affect results:
+  1. all target patients are used for selection and estimation (0.4.1);
+  2. permutation-sensitivity feature importance for models without SHAP or booster
+     importances (0.4.2; affects the MLP only);
+  3. the nested estimate repeats the outer 5-fold split **5 times** (point estimate = mean
+     over repeats) and its 95 % interval is a percentile bootstrap (1000 resamples) that
+     draws a repeat at random and then patients within its folds and outcome classes
+     (0.4.4);
+  4. the candidates refitted on the whole cohort for the regret analysis use all patients
+     (as RECAL does since 0.4.1).
+- Unchanged: the 12 candidates, the selection criterion (5-fold CV log-loss), the
+  one-standard-error rule and its simplicity order (documented in
+  `recal_cli/adapt_select.py`), and every other default.
+
+### B2.3 Primary analysis (unchanged design)
+
+Everything in protocol v2.0 and B1 is kept: cohort, predictors, the 11 hospitals, the
+Target-Pool/Holdout splits, the seeds (cohort draws are identical to the 0.4.0 run), the
+source models S1 and S2 (XGBoost), E ∈ {25, 50, 100}, 10 replicates, the comparators, the
+claims C1–C3 with their margins and decision rules, and `validation/analyse_v2.py`.
+
+### B2.4 Secondary analyses (pre-specified here)
+
+1. **MLP source models.** The same design with S1 and S2 trained as
+   `make_model("mlp")` of protocol v1.0 (median imputation, standardisation, MLP 64–32,
+   early stopping), seeds `SeedSequence(20261125, spawn_key=(8, …))`. Same endpoints.
+2. **Permuted-label control.** S1 (XGBoost), E = 50, 10 replicates × 11 hospitals; the
+   labels of the labelled cohort are permuted (seed key 9) before RECAL and the comparators
+   are fitted; the Holdout is untouched. Expectation if nothing leaks: the nested AUROC
+   estimate is centred at 0.5 (median in [0.45, 0.55]) and its 95 % interval contains 0.5
+   in at least 90 % of runs.
+3. **Development databases.** `validation/run_validation_dev04.py` with 0.4.4 (design of
+   protocol v1.0, E ∈ {25, 50, 100}, 10 replicates), as in the earlier 0.4.0 and 0.4.1 runs.
+4. **Selection analyses** on the stored runs (`validation/analyse_selection.py`): choice
+   frequencies; recalibration-only ablation; an order by number of fitted parameters; no
+   one-standard-error rule (argmin); stability of the outer-fold choices. These do not
+   change RECAL's default rule.
+
+### B2.5 Commands
+
+```
+python validation/run_validation_v2.py   --derived DERIVED --out results_v3_xgb  --model xgb --n-jobs N
+python validation/run_validation_v2.py   --derived DERIVED --out results_v3_mlp  --model mlp --n-jobs N
+python validation/run_validation_v2.py   --derived DERIVED --out results_v3_perm --model xgb \
+       --permute-labels --only S1_mimic__E050 --n-jobs N
+python validation/run_validation_dev04.py --setup results --out results_dev044 --n-jobs N
+python validation/analyse_v2.py        --results <each results folder>
+python validation/analyse_selection.py --results <each results folder>
+```
+
+### B2.6 Software freeze
+
+(Recorded after tagging v0.4.4 and before the first run.)

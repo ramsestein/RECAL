@@ -18,10 +18,23 @@ rule, so discrimination and calibration both count). One-standard-error rule: am
 candidates whose mean log-loss is within one SE of the best, the simplest is kept
 (order: identity before designed; none < intercept < logistic < isotonic).
 
-Estimate: nested CV — the whole selection is repeated inside each outer fold and the
-chosen candidate predicts the outer test fold. The pooled out-of-fold predictions give the
-expected performance in the target population (AUROC as fold mean; Brier, log-loss,
-calibration slope/intercept and ECE pooled), with bootstrap CIs resampled within folds.
+Simplicity order used by the 1-SE rule (frozen in v0.4.0, kept unchanged): candidates
+that leave the model's output scale untouched come first, then those that recalibrate it,
+from the fewest to the most fitted output parameters:
+    1 identity+none  2 designed+none  3 designed_drift+none
+    4 identity+intercept  5 designed+intercept  6 designed_drift+intercept
+    7 identity+logistic  8 designed+logistic  9 designed_drift+logistic
+    10 identity+isotonic  11 designed+isotonic  12 designed_drift+isotonic
+
+Estimate: repeated nested CV — the whole selection is repeated inside each outer fold and
+the chosen candidate predicts the outer test fold; the outer split is repeated
+``n_repeats`` times with different seeds (0.4.4). Point estimate = mean over repeats of the
+metrics of each repeat's out-of-fold predictions (AUROC as fold mean; Brier, log-loss,
+calibration slope/intercept and ECE pooled). 95% interval (0.4.4): percentile bootstrap that
+draws, in each resample, one repeat at random and then patients with replacement within
+its folds and outcome classes. It therefore reflects patient sampling and the variability
+of the procedure across training subsets; it is conditional on the labelled cohort and does
+not refit the procedure on each resample, so it is approximate.
 """
 
 from __future__ import annotations
@@ -185,22 +198,38 @@ def select_adaptation(pair: CohortPair, model, schema, drift_fn=None, n_splits: 
                 except Exception:
                     losses[(t, c)].append(np.nan)
     table = []
-    for cand in [c for c in SIMPLICITY if c in losses]:
+    for rank, cand in enumerate([c for c in SIMPLICITY if c in losses], start=1):
         v = np.asarray(losses[cand], float)
         ok = np.isfinite(v).all()
-        table.append({"transform": cand[0], "calibration": cand[1],
+        table.append({"transform": cand[0], "calibration": cand[1], "simplicity_rank": rank,
                       "cv_logloss": float(np.mean(v)) if ok else np.nan,
-                      "se": float(np.std(v, ddof=1) / np.sqrt(len(v))) if ok and len(v) > 1 else np.nan})
+                      "se": float(np.std(v, ddof=1) / np.sqrt(len(v))) if ok and len(v) > 1 else np.nan,
+                      "failed_folds": int((~np.isfinite(v)).sum())})
+    best, chosen = one_se_choice(table)
+    if best is None:
+        return {"chosen": ("identity", "none"), "table": table, "reason": "all candidates failed"}
+    return {"chosen": (chosen["transform"], chosen["calibration"]), "table": table,
+            "reason": f"lowest CV log-loss {best['transform']}+{best['calibration']} "
+                      f"({best['cv_logloss']:.4f}); 1-SE rule → {chosen['transform']}+{chosen['calibration']}"}
+
+
+def one_se_choice(table: list[dict]):
+    """One-standard-error rule on a selection table ordered by simplicity.
+
+    Returns (best, chosen): the row with the lowest CV log-loss and the first row (simplest)
+    whose CV log-loss is within one SE of it. Rows with a non-finite log-loss (failed
+    candidates) are never chosen. Marks ``selected`` and ``best`` on every row.
+    """
     valid = [r for r in table if np.isfinite(r["cv_logloss"])]
+    if not valid:
+        return None, None
     best = min(valid, key=lambda r: r["cv_logloss"])
     thr = best["cv_logloss"] + (best["se"] if np.isfinite(best["se"]) else 0.0)
     chosen = next(r for r in table if np.isfinite(r["cv_logloss"]) and r["cv_logloss"] <= thr)
     for r in table:
         r["selected"] = (r is chosen)
         r["best"] = (r is best)
-    return {"chosen": (chosen["transform"], chosen["calibration"]), "table": table,
-            "reason": f"lowest CV log-loss {best['transform']}+{best['calibration']} "
-                      f"({best['cv_logloss']:.4f}); 1-SE rule → {chosen['transform']}+{chosen['calibration']}"}
+    return best, chosen
 
 
 @dataclass
@@ -251,13 +280,11 @@ def _metrics(y, p, fold_ids):
             "logloss": _logloss(y, p), "slope": slope, "citl": citl, "ece10": ece}
 
 
-def nested_estimate(pair: CohortPair, model, schema, drift_fn=None, n_splits: int = 5,
-                    seed: int = 42, n_boot: int = 500, pca_k: int = 5, max_n_sweep: int = 30) -> dict:
-    """Out-of-fold predictions of the WHOLE procedure (selection + fit) and their metrics."""
+def _nested_once(pair, model, schema, drift_fn, n_splits, seed, pca_k, max_n_sweep):
     y = np.asarray(pair.y_t, int)
-    outer = _splits(y, n_splits, seed + 1)
+    outer = _splits(y, n_splits, seed)
     if outer is None:
-        return {"available": False, "reason": "too few events for nested CV"}
+        return None
     oof = np.full(len(y), np.nan)
     fids = np.full(len(y), -1)
     choices = []
@@ -268,13 +295,34 @@ def nested_estimate(pair: CohortPair, model, schema, drift_fn=None, n_splits: in
         oof[te] = fitted.predict_pair(p_te)
         fids[te] = k
         choices.append("+".join(sel["chosen"]))
-    point = _metrics(y, oof, fids)
+    return oof, fids, choices
+
+
+def _boot_strata(y, fids):
+    s = [np.where((fids == k) & (y == v))[0] for k in np.unique(fids) for v in (0, 1)]
+    return [x for x in s if len(x)]
+
+
+def nested_estimate(pair: CohortPair, model, schema, drift_fn=None, n_splits: int = 5,
+                    seed: int = 42, n_boot: int = 1000, pca_k: int = 5, max_n_sweep: int = 30,
+                    n_repeats: int = 5) -> dict:
+    """Out-of-fold performance of the WHOLE procedure (selection + fit), repeated nested CV."""
+    y = np.asarray(pair.y_t, int)
+    reps = []
+    for r in range(max(1, int(n_repeats))):
+        res = _nested_once(pair, model, schema, drift_fn, n_splits, seed + 1 + 1000 * r, pca_k, max_n_sweep)
+        if res is None:
+            return {"available": False, "reason": "too few events for nested CV"}
+        reps.append(res)
+    per_rep = [_metrics(y, oof, fids) for oof, fids, _ in reps]
+    point = {m: float(np.mean([pr[m] for pr in per_rep])) for m in per_rep[0]}
     rng = np.random.default_rng(seed)
-    strata = [np.where((fids == k) & (y == v))[0] for k in np.unique(fids) for v in (0, 1)]
-    strata = [s for s in strata if len(s)]
+    strata = [_boot_strata(y, fids) for _, fids, _ in reps]
     boots = {m: [] for m in point}
     for _ in range(n_boot):
-        idx = np.concatenate([rng.choice(s, len(s)) for s in strata])
+        r = int(rng.integers(len(reps)))
+        oof, fids, _ = reps[r]
+        idx = np.concatenate([rng.choice(s, len(s)) for s in strata[r]])
         try:
             mb = _metrics(y[idx], oof[idx], fids[idx])
         except Exception:
@@ -284,16 +332,35 @@ def nested_estimate(pair: CohortPair, model, schema, drift_fn=None, n_splits: in
     ci = {m: [float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5))] if v else [np.nan, np.nan]
           for m, v in boots.items()}
     raw = np.asarray(model.predict_proba(pair.X_t), float)
-    return {"available": True, "estimate": point, "ci95": ci, "outer_choices": choices,
-            "raw_on_cohort": _metrics(y, raw, fids), "n_outer": len(outer), "oof_scores": oof,
-            "fold_ids": fids}
+    raw_per_rep = [_metrics(y, raw, fids) for _, fids, _ in reps]
+    raw_point = {m: float(np.mean([pr[m] for pr in raw_per_rep])) for m in raw_per_rep[0]}
+    oof0, fids0, _ = reps[0]
+    return {"available": True, "estimate": point, "ci95": ci,
+            "ci_method": "bootstrap over repeats and patients within folds (approximate; "
+                         "conditional on the cohort, no refit per resample)",
+            "n_repeats": len(reps), "n_boot": n_boot, "per_repeat": per_rep,
+            "outer_choices": [c for _, _, ch in reps for c in ch],
+            "raw_on_cohort": raw_point, "n_outer": len(reps[0][2]),
+            "oof_scores": np.nanmean(np.vstack([o for o, _, _ in reps]), axis=0), "fold_ids": fids0,
+            "oof_scores_repeat0": oof0}
 
 
 def adapt(pair: CohortPair, model, schema, drift_fn=None, n_splits: int = 5, seed: int = 42,
-          estimate: bool = True, pca_k: int = 5, max_n_sweep: int = 30) -> dict:
-    """Full RECAL 0.4 procedure: selection on the whole cohort, final fit, nested estimate."""
+          estimate: bool = True, pca_k: int = 5, max_n_sweep: int = 30, n_repeats: int = 5,
+          n_boot: int = 1000) -> dict:
+    """Full RECAL 0.4 procedure: selection on the whole cohort, final fit, nested estimate.
+
+    The estimate describes the selection-and-fitting PROCEDURE applied to a cohort like this
+    one; the outer folds may choose a different candidate from the final adapter.
+    ``estimate['stability']`` is the share of outer folds that chose the same candidate as
+    the final adapter.
+    """
     sel = select_adaptation(pair, model, schema, drift_fn, n_splits, seed, pca_k, max_n_sweep)
     fitted = fit_selected(sel["chosen"], pair, model, schema, drift_fn, pca_k, max_n_sweep)
-    est = nested_estimate(pair, model, schema, drift_fn, n_splits, seed, pca_k=pca_k,
-                          max_n_sweep=max_n_sweep) if estimate else {"available": False}
+    est = nested_estimate(pair, model, schema, drift_fn, n_splits, seed, n_boot=n_boot, pca_k=pca_k,
+                          max_n_sweep=max_n_sweep, n_repeats=n_repeats) if estimate else {"available": False}
+    if est.get("available"):
+        final = "+".join(sel["chosen"])
+        oc = est["outer_choices"]
+        est["stability"] = float(np.mean([c == final for c in oc])) if oc else float("nan")
     return {"selection": sel, "adapter": fitted, "estimate": est}

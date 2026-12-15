@@ -15,7 +15,9 @@ retraining it and answers two questions about a labelled target cohort:
    within one standard error of the best.
 2. **How will the adapted model perform here?** RECAL estimates AUROC, Brier score, log-loss,
    calibration slope and intercept and ECE of the *whole procedure* (selection included) by
-   nested cross-validation, with 95% bootstrap intervals, next to the frozen model.
+   nested cross-validation (outer split repeated 5 times), with approximate 95% bootstrap
+   intervals, next to the frozen model. The estimate describes the selection-and-fitting
+   procedure; the report also shows how often the outer folds chose the final adaptation.
 
 RECAL does **not** decide whether to deploy the model or retrain it; that decision is the
 clinical team's, informed by the estimate. It reuses established algorithms (CORAL, PCA-CORAL,
@@ -39,7 +41,7 @@ folds. Aligners are fitted once and applied to new patients without refitting.
 ## Metadata Code Table
 | Code | Description | metadata |
 |------|-------------|----------|
-|C1 |Current code version | v0.4.3
+|C1 |Current code version | v0.4.4
 |C2 |Permanent link to code/repository used for this code version | https://github.com/ramsestein/RECAL
 |C3 |Permanent link to Reproducible Capsule (archived version) | https://doi.org/10.5281/zenodo.24645447
 |C4 |Legal Code License | MIT License
@@ -53,8 +55,11 @@ folds. Aligners are fitted once and applied to new patients without refitting.
 
 ## Quick start
 
+A step-by-step tutorial on the shipped open (synthetic) data is in [docs/TUTORIAL.md](docs/TUTORIAL.md).
+
 ```bash
-pip install git+https://github.com/ramsestein/RECAL.git      # or: pip install -e ".[dev]"
+pip install git+https://github.com/ramsestein/RECAL.git      # or, from a clone: pip install -e ".[dev]"
+# exact, tested versions: pip install -r requirements-lock.txt && pip install --no-deps -e .
 
 # Inputs: frozen model, source cohort (drift profile + alignment), labelled target cohort,
 # feature schema (ordered list of feature names)
@@ -74,7 +79,7 @@ p = adapter.predict_proba(X_new)
 ### Reproduce the paper
 
 ```bash
-python reproduce_paper.py      # Table 2 and Fig. 3 (XGBoost and MLP synthetic examples), under 10 min on a laptop
+python reproduce_paper.py      # Table 2 and Fig. 3 (XGBoost and MLP synthetic examples); runtime → outputs/paper/runtime.json
 ```
 
 The evaluation on public PhysioNet databases (MIMIC-IV, NWICU, INSPIRE, eICU-CRD) — preregistered
@@ -95,6 +100,8 @@ Data, derived data and trained models are not redistributed; credentialed users 
 All target patients are used whatever their missingness; the report states the cohort size, the
 number of events and how many patients have ≥ 50% missing predictors. The estimate has only been
 evaluated with cohorts of 25–100 events; with fewer events, intervals are wide and unvalidated.
+The 95% intervals are approximate: they resample patients and repetitions of the outer split
+but do not refit the procedure on each resample (see docs/OPEN_QUESTIONS.md, OQ-8).
 
 ### Legacy verdict
 
@@ -200,7 +207,7 @@ If you use RECAL, please cite the software and the preprint:
   author  = {Marrero García, Ramses},
   title   = {RECAL — Recalibration \& Alignment Wrapper},
   year    = {2026},
-  version = {0.4.3},
+  version = {0.4.4},
   doi     = {10.5281/zenodo.24645447},
   license = {MIT}
 }

@@ -7,11 +7,11 @@ Thank you for your interest.  Contributions are welcome via pull request.
 ## Running the tests
 
 ```bash
-# Install package and dev dependencies
-pip install -e ".[dev]"
+# Install the package (the tests import it): exact versions, or the latest compatible ones
+pip install -r requirements-lock.txt && pip install --no-deps -e .   # or: pip install -e ".[dev]"
 
 # Run fast tests (no real data required)
-pytest -v -m "not slow"
+pytest -v -m "not slow" tests recal_core/tests
 
 # Run all tests including slow integration tests
 pytest -v
@@ -25,8 +25,9 @@ Tests live in `tests/` (regression tests) and `recal_core/tests/` (unit tests).
 ruff check .
 ```
 
-The CI workflow runs both `pytest -v -m "not slow"` and `ruff check .` on
-Python 3.10, 3.11, and 3.12.  A PR must pass all three before merging.
+The CI workflow installs `requirements-lock.txt` and runs `ruff check .` and
+`pytest -m "not slow" tests recal_core/tests` on Python 3.10–3.13, plus a model-backend job
+(PyTorch, Keras) and an end-to-end CLI smoke test. A PR must pass all jobs before merging.
 
 ---
 

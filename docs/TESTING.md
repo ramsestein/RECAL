@@ -11,7 +11,7 @@ RECAL ships **two categories of tests**:
 
 | Category | Data source | Purpose | Speed |
 |---|---|---|---|
-| **Fast / CI** | Synthetic data generated in the tests or bundled in `recal_core/tests/data/` | Verify the pipeline executes correctly on any machine | < 1 min |
+| **Fast / CI** | Synthetic data generated in the tests or bundled in the repository | Verify the pipeline executes correctly on any machine | ~1 min |
 | **Slow / Benchmark** | Real clinical CSVs (not in repo) | Verify exact benchmark numbers (AUROC, slope, etc.) | ~5-10 min |
 
 The fast suite runs in GitHub Actions. The slow suite is run locally when the
@@ -52,47 +52,53 @@ model/aki_external.json
 
 ## 3. Running the Tests
 
-### 3.1 Default suite (CI)
+The package must be installed first (`pip install -r requirements-lock.txt && pip install
+--no-deps -e .`, or `pip install -e ".[dev]"`); the tests import it.
+
+### 3.1 Default suite
 
 ```bash
-pytest                       # runs tests/ (testpaths in pyproject.toml)
+pytest                                   # tests/ (testpaths in pyproject.toml)
+pytest -m "not slow" tests recal_core/tests   # what CI runs
 ```
 
-### 3.2 Profiler / Designer / end-to-end suite
+### 3.2 Real-data regression tests
 
 ```bash
-pytest recal_core/tests -m "not slow"
-pytest recal_core/tests -m slow          # needs the real SNUH/Clínic data (not distributed)
+pytest recal_core/tests -m slow          # needs the SNUH/Clínic data (not distributed); skipped otherwise
 ```
 
-### 3.3 Reproducing the paper
+### 3.3 Backends and end-to-end
+
+`tests/test_backends.py` runs RECAL's selection, designed transformations included, with an
+XGBoost JSON model, a scikit-learn pipeline, a BYOM loader and, when installed, PyTorch and
+Keras models (CI job "backends"). CI job "smoke" runs the synthetic example through the CLI.
 
 ```bash
-python reproduce_paper.py               # Table 2 and Fig. 3 (synthetic data, under 10 min)
+python reproduce_paper.py                # Table 2 and Fig. 3 (synthetic data)
 ```
 
 The evaluation on public PhysioNet databases is not part of the test suite; see
-`validation/` and the Supplementary Material of the paper.
+`validation/`.
 
 ---
 
-## 4. Current Results (v0.4.3)
+## 4. Current Results (v0.4.4)
 
-- `pytest` (tests/): **90 passed**, including
-  - `test_adapt_select.py` — calibrators survive pickling unchanged; the selection
-    chooses a recalibration when the frozen model is clearly miscalibrated;
-  - `test_inductive_predict.py` — predictions do not depend on the batch (regression test
-    for the transductive-aligner bug fixed in 0.3.0);
-  - `test_verdict.py` — legacy verdict rules, fold-mean AUROC, bootstrap CI and the
-    calibration-intercept estimator;
-  - `test_coral.py`, `test_joint_drift.py`, `test_select.py`, `test_new_modules.py`,
-    `test_reproduces_legacy.py` — aligners, joint drift, feature selection and legacy
-    numbers on synthetic data.
-- `pytest recal_core/tests -m "not slow"`: **70 passed, 6 deselected**.
-
-The 6 slow tests (`test_validation_snuh_clinic.py`) assert that the legacy designed
-pipeline *improves* AUROC, slope and ECE on the real SNUH→Clínic data; with synthetic
-fallback data the improvement is not guaranteed, so they are skipped by default.
+- `pytest -m "not slow" tests recal_core/tests` with `requirements-lock.txt` on Python 3.13:
+  **159 passed, 22 skipped** (PyTorch/Keras backends when not installed; the real-data
+  regression tests), including
+  - `test_nested_estimate.py` — the one-standard-error rule (simplest within one SE; never a
+    failed candidate; the frozen simplicity order), calibrator edge cases (one class,
+    extreme and tied scores, intercept matches prevalence), outer-fold isolation (outer
+    test patients never reach selection or fitting), the repeated estimate and its
+    intervals, and the too-few-events case;
+  - `test_adapt_select.py` — calibrators survive pickling; selection recalibrates a
+    miscalibrated model;
+  - `test_backends.py` — every backend through selection with designed transformations;
+  - `test_inductive_predict.py` — batch-independent predictions;
+  - `test_verdict.py` — legacy verdict and metric helpers;
+  - aligner, joint-drift, feature-selection and legacy-number tests.
 
 ---
 

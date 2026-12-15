@@ -52,6 +52,8 @@ class AdaptConfig:
     apply_woe: str = "auto"                 # "auto" | True | False
     max_missing_rate: float = 0.5
     selection: str = "cv"                # "cv" (0.4: CV choice of transformation × recalibration) | "designer" (≤0.3)
+    nested_repeats: int = 5              # 0.4.4: repetitions of the outer split of the nested estimate
+    n_boot: int = 1000                   # bootstrap resamples for the 95% intervals of the estimate
     drift_csv: str | None = None         # CSV precomputado con drift_type, shap_importance_main_model, L_base
 
 

@@ -64,9 +64,11 @@ recal_core:
   apply_woe: "auto"
   max_missing_rate: 0.5       # patients above this missing share are counted and reported
                               # (all patients are used for selection and estimation)
+  nested_repeats: 5           # repetitions of the outer split of the nested estimate
+  n_boot: 1000                # bootstrap resamples of the approximate 95% intervals
 
 overfitting_check:
-  n_splits: 5                 # k of the selection CV (the nested estimate uses 5 outer folds)
+  n_splits: 5                 # k of the selection CV (and of the outer split of the nested estimate)
   random_state: 42            # seed of folds and bootstrap
 
 regularization:
@@ -106,9 +108,11 @@ recal --config configs/my_run.yaml --override recal_core.pca_k=8
 recal --config configs/my_run.yaml --skip-expensive
 ```
 
-Running time depends on the number of features and on the cohort size, because the
-selection is repeated inside each outer fold of the nested estimate: each synthetic
-example (50 features, 150 target patients) takes about 4–5 minutes on a laptop (measured with the optional oracle on; less without it).
+Running time depends on the number of features, the cohort size and `nested_repeats`,
+because the selection is repeated inside every outer fold of every repetition (5 × 5 = 25
+times by default, plus once on the whole cohort). `reproduce_paper.py` records the runtime of
+the synthetic examples in `outputs/paper/runtime.json`. For a quick look,
+`--override recal_core.nested_repeats=1` is about five times faster.
 
 ---
 
@@ -118,15 +122,18 @@ Open the HTML report in a browser. Read section 0 first.
 
 **Selected adaptation and expected performance.**
 
-- *Candidate table* — cross-validated log-loss and its standard error for each of the 12
-  candidates; the best candidate and the chosen one are marked. The chosen candidate is
-  the simplest within one standard error of the best, so it is often the untouched model
-  or an intercept-only recalibration when the cohort is small.
+- *Candidate table* — cross-validated log-loss, its standard error and the simplicity rank
+  of each of the 12 candidates; the best candidate and the chosen one are marked, and a
+  candidate that failed in a fold is flagged as not available. The chosen candidate is the
+  simplest within one standard error of the best, so it is often the untouched model or an
+  intercept-only recalibration when the cohort is small.
 - *Expected performance in the target population* — AUROC, Brier score, log-loss,
-  calibration slope, calibration intercept and ECE of the adapted model, estimated by
-  nested cross-validation with 95% intervals, next to the frozen model on the same folds.
-  These values are out-of-fold: no patient contributed to choosing or fitting the adapter
-  that predicted it.
+  calibration slope, calibration intercept and ECE, estimated by repeated nested
+  cross-validation with approximate 95% intervals, next to the frozen model on the same
+  folds. These values are out-of-fold: no patient contributed to choosing or fitting the
+  adapter that predicted it. They describe the selection-and-fitting procedure; the line
+  under the table says how often the outer folds chose the same adaptation as the final
+  adapter (stability).
 - *Cohort* — number of patients and events, and how many patients have high
   missingness.
 - *Intended use and limitations.*
@@ -134,8 +141,10 @@ Open the HTML report in a browser. Read section 0 first.
 How to use these numbers: they describe how the adapted model is expected to perform in
 the population the cohort represents. Whether that is good enough for a given clinical
 use is a decision for the clinical team. Two cautions from the evaluation on public
-databases: the intervals tended to be narrower than nominal (coverage 62–92% depending
-on metric and cohort size), and logistic recalibration alone was a strong competitor.
+databases with version 0.4.0: the intervals tended to be narrower than nominal (coverage
+62–92% depending on metric and cohort size), and logistic recalibration alone was a strong
+competitor. Version 0.4.4 widens the intervals with repetitions of the outer split; their
+coverage is re-evaluated in `validation/` (Amendment B2).
 
 **Drift sections.** Per-feature drift type, joint drift (VIF on the source, condition
 number, effective rank) and the Designer's decisions explain *where* the populations

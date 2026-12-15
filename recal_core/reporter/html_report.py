@@ -546,8 +546,10 @@ INTENDED_USE_04 = (
     "frozen binary classifier (input transformation × recalibration) with the lowest held-out "
     "log-loss, and estimates by nested cross-validation how the adapted model is expected to "
     "perform in that target population. It does not decide whether the model should be deployed "
-    "or retrained; that decision belongs to the team responsible for the model. Estimates are "
-    "uncertain with few events and do not replace prospective monitoring."
+    "or retrained; that decision belongs to the team responsible for the model. The estimate "
+    "describes the selection-and-fitting procedure applied to a cohort like this one. Its 95% "
+    "intervals are approximate: in the preregistered evaluation their coverage was below "
+    "nominal. Estimates are uncertain with few events and do not replace prospective monitoring."
 )
 
 
@@ -557,8 +559,10 @@ def _render_selection_section(selection: dict, estimate: dict | None) -> str:
     bold = ' style="font-weight:bold"'
     rows = "".join(
         f"<tr{bold if r.get('selected') else ''}><td>{r['transform']}</td>"
-        f"<td>{r['calibration']}</td><td>{f(r['cv_logloss'], 4)}</td><td>{f(r['se'], 4)}</td>"
-        f"<td>{'✔' if r.get('selected') else ''}{' (lowest)' if r.get('best') else ''}</td></tr>"
+        f"<td>{r['calibration']}</td><td>{r.get('simplicity_rank', '')}</td>"
+        f"<td>{f(r['cv_logloss'], 4)}</td><td>{f(r['se'], 4)}</td>"
+        f"<td>{'✔' if r.get('selected') else ''}{' (lowest)' if r.get('best') else ''}"
+        f"{' — failed in ' + str(r['failed_folds']) + ' fold(s), not available' if r.get('failed_folds') else ''}</td></tr>"
         for r in selection.get("table", []))
     est_html = "<p>Nested estimate not available.</p>"
     if estimate and estimate.get("available"):
@@ -568,12 +572,22 @@ def _render_selection_section(selection: dict, estimate: dict | None) -> str:
             for k, lab, nd in [("auroc", "AUROC (fold mean)", 3), ("brier", "Brier", 4), ("logloss", "Log-loss", 4),
                                ("slope", "Calibration slope", 2), ("citl", "Calibration intercept", 2),
                                ("ece10", "ECE (10 equal-frequency bins)", 3)]) + "</table>"
+        stab = estimate.get("stability")
+        est_html += (
+            f'<p class="meta">Nested cross-validation: {estimate.get("n_outer", "—")} outer folds, '
+            f'{estimate.get("n_repeats", 1)} repetition(s) of the outer split. AUROC is the mean over folds; the other metrics pool the '
+            "out-of-fold predictions. The 95% intervals are approximate: a bootstrap over repeats and patients "
+            "(within folds and outcome classes), conditional on this cohort and without refitting the procedure "
+            "on each resample. The frozen model is evaluated on the same folds; its intervals are not computed. "
+            + (f"The outer folds chose the same adaptation as the final adapter in {100 * stab:.0f}% of folds."
+               if stab is not None and stab == stab else "") + "</p>")
     return f"""
 <h2>0. Selected adaptation and expected performance in the target population</h2>
 <p><strong>Chosen:</strong> {' + '.join(selection['chosen'])} — {selection.get('reason', '')}</p>
 <p class="meta">Target cohort: {selection.get('n_target', '—')} patients, {selection.get('n_events', '—')} events; all are used for
 selection and estimation ({selection.get('n_high_missing', '—')} have ≥ {100 * selection.get('high_missing_threshold', 0.5):.0f} % missing predictors).</p>
-<table><tr><th>Transformation</th><th>Recalibration</th><th>CV log-loss</th><th>SE</th><th></th></tr>{rows}</table>
+<table><tr><th>Transformation</th><th>Recalibration</th><th>Simplicity rank</th><th>CV log-loss</th><th>SE</th><th></th></tr>{rows}</table>
+<p class="meta">One-standard-error rule: among the candidates whose CV log-loss is within one standard error of the lowest, the one with the lowest simplicity rank is chosen.</p>
 {est_html}
 <div class="severe-box"><strong>Intended use and limitations.</strong> {INTENDED_USE_04}</div>
 """

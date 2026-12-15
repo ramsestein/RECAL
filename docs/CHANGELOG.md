@@ -6,6 +6,56 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.4.4] — 2026-12-15
+
+Second-round review release. The selection (12 candidates, CV log-loss, one-standard-error
+rule and its simplicity order) is unchanged; the estimate and its intervals change.
+
+### Changed
+- **Repeated nested estimate.** The outer 5-fold split of the nested estimate is repeated
+  `recal_core.nested_repeats` times (default 5); the point estimate is the mean over
+  repetitions. The 95% interval is a percentile bootstrap (`recal_core.n_boot`, default
+  1000) that draws a repetition at random and then patients within its folds and outcome
+  classes, so it includes the variability of the procedure across training subsets. It does
+  not refit the procedure on each resample and is described as approximate in the report.
+- **Stability.** The estimate reports the share of outer folds that chose the same
+  adaptation as the final adapter (`estimate.stability`), shown in the report.
+- **Default (`selection: cv`) runs no longer execute the legacy optimism-gap
+  cross-validation** and no longer write `cv` or `verdict` keys; `oracle` is written only
+  when the optional diagnostic is switched on.
+- **Report**: the candidate table shows each candidate's simplicity rank and flags
+  candidates that failed in a fold; the estimate is described as a property of the
+  procedure, with its intervals labelled approximate; the intended-use text says so.
+- **Synthetic MLP** is retrained from its fixed seed by `reproduce_paper.py`
+  (`synthetic_data/train_models.py::train_mlp`) instead of being shipped as a pickle, which
+  failed to load with other scikit-learn versions.
+- **requirements-lock.txt** regenerated for 0.4.4 as a universal lock for Python 3.10–3.13
+  (`uv pip compile … --universal`); CI installs it.
+- CITATION.cff: `cff-version: 1.2.0`; `repository-code` points to GitHub and `url` to the
+  Zenodo record.
+
+### Fixed
+- `CohortPair.mu_s` no longer emits "Mean of empty slice" for all-missing features.
+- The real-data regression tests (`recal_core/tests/test_validation_snuh_clinic.py`) are
+  skipped, instead of failing, when the SNUH/Clínic data are absent.
+
+### Added
+- Tests: one-standard-error rule, calibrator edge cases, outer-fold isolation of the nested
+  estimate, the repeated estimate and its intervals (`tests/test_nested_estimate.py`);
+  every model backend through selection with designed transformations
+  (`tests/test_backends.py`).
+- CI: Python 3.10–3.13 from the lock file, core tests (`recal_core/tests`), a PyTorch/Keras
+  backend job and an end-to-end CLI smoke test.
+- `docs/TUTORIAL.md`: end-to-end tutorial on the shipped open data, with the minimum
+  expertise required.
+- Validation: Amendment B2 (post hoc confirmation of 0.4.4 on eICU-CRD; MLP source models;
+  permuted-label control; development-database rerun), `--model` and `--permute-labels` in
+  `validation/run_validation_v2.py`, `validation/analyse_selection.py` (choice
+  frequencies, recalibration-only ablation, simplicity-order sensitivity, argmin,
+  stability), `validation/REGISTRATION_LOG.md` (commit hashes of every protocol and
+  amendment).
+- `synthetic_data/generate_report.py` (v0.2.2) moved to `synthetic_data/legacy_v0.2.2/`.
+
 ## [0.4.3] — 2026-11-29
 
 Documentation and repository-hygiene release. No change to the selection, the estimate or

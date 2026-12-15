@@ -62,7 +62,8 @@ def run_task(task, setup_root: Path, out: Path, tmp_root: Path) -> dict:
     d = setup_root / "setup" / tname(tr)
     meta = json.loads((d / "meta.json").read_text())
     # v2 runner reports by "hospital" (cluster) and "source"; here cluster = transfer
-    res = {"task": task["id"], "hospital": tname(tr), "source": "real" if tr[0] != "mimicA" else "control",
+    import recal
+    res = {"recal_version": recal.__version__, "task": task["id"], "hospital": tname(tr), "source": "real" if tr[0] != "mimicA" else "control",
            "E": E, "replicate": r, "region": None}
     pool = pd.read_parquet(d / "target_pool.parquet")
     pi = pool[OUTCOME].mean()
@@ -105,7 +106,7 @@ def run_task(task, setup_root: Path, out: Path, tmp_root: Path) -> dict:
             info["recal"] = {"selection": rout.get("selection"), "estimate": rout.get("estimate")}
             model = load_model(d / meta["models"]["xgb"]["source_model_file"], schema=FEATURES)
             pair = CohortPair(GenericCohortLoader(tmp / "source.parquet", FEATURES, OUTCOME),
-                              GenericCohortLoader(tmp / "target.parquet", FEATURES, OUTCOME)).filter_target(0.5)
+                              GenericCohortLoader(tmp / "target.parquet", FEATURES, OUTCOME))  # all patients (0.4.1+)
 
             def _drift(pt):
                 with contextlib.redirect_stdout(io.StringIO()):

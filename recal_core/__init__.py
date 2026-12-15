@@ -27,5 +27,5 @@ Componentes
 
 from recal_core.pipeline.auto_adapter import AutoAdapter
 
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 __all__ = ["AutoAdapter"]

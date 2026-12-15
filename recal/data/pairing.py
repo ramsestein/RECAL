@@ -107,8 +107,13 @@ class CohortPair:
 
     @property
     def mu_s(self) -> np.ndarray:
-        """Per-feature mean over the source cohort (ignoring NaN). Shape (p,)."""
-        return np.nanmean(self._X_s, axis=0)
+        """Per-feature mean over the source cohort (ignoring NaN; NaN for an all-missing
+        feature, without a RuntimeWarning). Shape (p,)."""
+        X = self._X_s
+        n = np.sum(~np.isnan(X), axis=0)
+        s = np.nansum(X, axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return np.where(n > 0, s / np.maximum(n, 1), np.nan)
 
     @property
     def X_s_imp(self) -> np.ndarray:

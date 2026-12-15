@@ -25,14 +25,11 @@ METRICS = [("auroc", "AUROC"), ("brier", "Brier score"), ("logloss", "Log-loss")
 
 
 def make_mlp_pipeline() -> None:
-    """The MLP is stored as {'model', 'scaler'}; RECAL needs one object with predict_proba."""
-    dst = ROOT / "synthetic_data" / "models" / "nn_pipeline.joblib"
-    if dst.exists():
-        return
-    import joblib
-    from sklearn.pipeline import Pipeline
-    obj = joblib.load(ROOT / "synthetic_data" / "models" / "nn_model.joblib")
-    joblib.dump(Pipeline([("scaler", obj["scaler"]), ("mlp", obj["model"])]), dst)
+    """Retrain the synthetic MLP from its fixed seed (pickles are not portable across
+    scikit-learn versions, so the MLP is not shipped as one)."""
+    sys.path.insert(0, str(ROOT / "synthetic_data"))
+    from train_models import train_mlp
+    train_mlp(ROOT / "synthetic_data" / "models" / "nn_pipeline.joblib")
 
 
 def main() -> None:

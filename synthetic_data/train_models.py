@@ -1,115 +1,74 @@
-"""Train XGBoost and Neural Network classifiers on synthetic_features.csv.
+"""Train the XGBoost and neural-network source models of the synthetic example.
 
-Saves:
-- synthetic_data/models/xgb_model.json   (XGBoost classifier)
-- synthetic_data/models/nn_model.joblib  (sklearn MLPClassifier + scaler)
+Run as a script to (re)create both:
+- synthetic_data/models/xgb_model.json      XGBoost classifier (portable JSON, shipped)
+- synthetic_data/models/nn_pipeline.joblib  StandardScaler + MLPClassifier pipeline
+- synthetic_data/models/feature_schema.json feature order used by RECAL
 
-Prints train/test AUROC / accuracy / F1 for sanity check.
+The MLP is not shipped as a pickle, because pickles are tied to the scikit-learn version:
+reproduce_paper.py retrains it with `train_mlp()`, from the same split and seed.
 """
+from __future__ import annotations
+
 import json
 from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
-import xgboost as xgb
-from sklearn.metrics import (
-    accuracy_score,
-    f1_score,
-    roc_auc_score,
-)
+from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-# ── 1. Load data ──────────────────────────────────────────────────────────────
-data_dir = Path(__file__).parent
-df = pd.read_csv(data_dir / "synthetic_features.csv")
+DATA_DIR = Path(__file__).parent
+MODELS_DIR = DATA_DIR / "models"
 
-feature_cols = [c for c in df.columns if c != "target"]
-X = df[feature_cols].values.astype(np.float32)
-y = df["target"].values.astype(int)
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42, stratify=y
-)
+def _split():
+    df = pd.read_csv(DATA_DIR / "synthetic_features.csv")
+    cols = [c for c in df.columns if c != "target"]
+    X = df[cols].values.astype(np.float32)
+    y = df["target"].values.astype(int)
+    return cols, train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
 
-# ── 2. Train XGBoost ───────────────────────────────────────────────────────
-xgb_model = xgb.XGBClassifier(
-    objective="binary:logistic",
-    n_estimators=50,
-    max_depth=3,
-    learning_rate=0.1,
-    subsample=0.8,
-    colsample_bytree=0.8,
-    random_state=42,
-    n_jobs=-1,
-    eval_metric="logloss",
-)
-xgb_model.fit(X_train, y_train)
 
-xgb_train_proba = xgb_model.predict_proba(X_train)[:, 1]
-xgb_test_proba  = xgb_model.predict_proba(X_test)[:, 1]
-xgb_train_pred = (xgb_train_proba >= 0.5).astype(int)
-xgb_test_pred  = (xgb_test_proba >= 0.5).astype(int)
+def _report(name, y, p):
+    pred = (p >= 0.5).astype(int)
+    print(f"{name:8s} — AUROC {roc_auc_score(y, p):.4f}, acc {accuracy_score(y, pred):.4f}, "
+          f"F1 {f1_score(y, pred):.4f}")
 
-print(
-    f"XGBoost  — train AUROC: {roc_auc_score(y_train, xgb_train_proba):.4f}, "
-    f"acc: {accuracy_score(y_train, xgb_train_pred):.4f}, "
-    f"F1: {f1_score(y_train, xgb_train_pred):.4f}"
-)
-print(
-    f"XGBoost  — test  AUROC: {roc_auc_score(y_test, xgb_test_proba):.4f}, "
-    f"acc: {accuracy_score(y_test, xgb_test_pred):.4f}, "
-    f"F1: {f1_score(y_test, xgb_test_pred):.4f}"
-)
 
-models_dir = data_dir / "models"
-models_dir.mkdir(exist_ok=True)
+def train_xgb(save_to: Path | None = None):
+    import xgboost as xgb
+    _, (X_tr, X_te, y_tr, y_te) = _split()
+    m = xgb.XGBClassifier(objective="binary:logistic", n_estimators=50, max_depth=3, learning_rate=0.1,
+                          subsample=0.8, colsample_bytree=0.8, random_state=42, n_jobs=-1,
+                          eval_metric="logloss").fit(X_tr, y_tr)
+    _report("XGBoost", y_te, m.predict_proba(X_te)[:, 1])
+    if save_to is not None:
+        m.save_model(str(save_to))
+    return m
 
-xgb_path = models_dir / "xgb_model.json"
-xgb_model.save_model(str(xgb_path))
-print(f"Saved XGBoost model: {xgb_path}")
 
-# ── 3. Train Neural Network (sklearn MLPClassifier) ───────────────────────────
-scaler = StandardScaler()
-X_train_s = scaler.fit_transform(X_train)
-X_test_s  = scaler.transform(X_test)
+def train_mlp(save_to: Path | None = None, verbose: bool = True) -> Pipeline:
+    _, (X_tr, X_te, y_tr, y_te) = _split()
+    pipe = Pipeline([("scaler", StandardScaler()), ("mlp", MLPClassifier(
+        hidden_layer_sizes=(128, 64, 32), activation="relu", solver="adam", alpha=1e-4,
+        max_iter=1000, early_stopping=True, validation_fraction=0.1, n_iter_no_change=20,
+        random_state=42))]).fit(X_tr, y_tr)
+    if verbose:
+        _report("MLP", y_te, pipe.predict_proba(X_te)[:, 1])
+    if save_to is not None:
+        joblib.dump(pipe, save_to)
+    return pipe
 
-nn_model = MLPClassifier(
-    hidden_layer_sizes=(128, 64, 32),
-    activation="relu",
-    solver="adam",
-    alpha=1e-4,
-    max_iter=1000,
-    early_stopping=True,
-    validation_fraction=0.1,
-    n_iter_no_change=20,
-    random_state=42,
-)
-nn_model.fit(X_train_s, y_train)
 
-nn_train_proba = nn_model.predict_proba(X_train_s)[:, 1]
-nn_test_proba  = nn_model.predict_proba(X_test_s)[:, 1]
-nn_train_pred = (nn_train_proba >= 0.5).astype(int)
-nn_test_pred  = (nn_test_proba >= 0.5).astype(int)
-
-print(
-    f"NN       — train AUROC: {roc_auc_score(y_train, nn_train_proba):.4f}, "
-    f"acc: {accuracy_score(y_train, nn_train_pred):.4f}, "
-    f"F1: {f1_score(y_train, nn_train_pred):.4f}"
-)
-print(
-    f"NN       — test  AUROC: {roc_auc_score(y_test, nn_test_proba):.4f}, "
-    f"acc: {accuracy_score(y_test, nn_test_pred):.4f}, "
-    f"F1: {f1_score(y_test, nn_test_pred):.4f}"
-)
-
-nn_path = models_dir / "nn_model.joblib"
-joblib.dump({"model": nn_model, "scaler": scaler}, nn_path)
-print(f"Saved NN model + scaler: {nn_path}")
-
-# ── 4. Save feature list (schema) for RECAL ──────────────────────────────────
-schema_path = models_dir / "feature_schema.json"
-schema_path.write_text(json.dumps(feature_cols))
-print(f"Saved schema: {schema_path}")
+if __name__ == "__main__":
+    MODELS_DIR.mkdir(exist_ok=True)
+    cols, _ = _split()
+    train_xgb(MODELS_DIR / "xgb_model.json")
+    train_mlp(MODELS_DIR / "nn_pipeline.joblib")
+    (MODELS_DIR / "feature_schema.json").write_text(json.dumps(cols))
+    print(f"Saved models and schema in {MODELS_DIR}")

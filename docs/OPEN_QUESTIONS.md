@@ -149,15 +149,19 @@ the current generator.
 ## OQ-8: Coverage of the nested-CV intervals
 
 **File:** `recal_cli/adapt_select.py::nested_estimate()`
-**Status:** Known limitation
+**Status:** Partly addressed in 0.4.4; coverage under re-evaluation
 
 **Description:**
-The 95% percentile-bootstrap intervals resample out-of-fold predictions; they do not
-include the variability of refitting the selection. In the eICU-CRD evaluation their
-coverage was 83–92% for AUROC and Brier score and 62–86% for the calibration intercept.
+Up to 0.4.3 the 95% percentile-bootstrap intervals resampled one fixed set of out-of-fold
+predictions; in the eICU-CRD evaluation (0.4.0) their coverage was 83–92% for AUROC and
+Brier score and 62–86% for the calibration intercept. Since 0.4.4 the outer split is
+repeated (`nested_repeats`, default 5) and the bootstrap draws a repetition and then
+patients, so the intervals include the variability of the procedure across training
+subsets. They still do not refit the procedure on each resample, so they remain
+approximate. Their coverage is re-evaluated under Amendment B2.
 
-**Plan:** evaluate a bootstrap that repeats the selection (costly) or a calibrated
-widening factor, on data not used to choose it.
+**Plan:** if coverage stays below nominal, evaluate a bootstrap that refits the procedure
+(costly) or a calibrated widening, on data not used to choose it.
 
 ---
 

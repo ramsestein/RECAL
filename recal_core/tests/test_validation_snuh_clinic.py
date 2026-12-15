@@ -52,14 +52,11 @@ def adapt_data():
         schema = load_schema()
         model = XGBoostWrapper(schema=schema, model_path=ROOT / "model" / "aki_external.json")
     else:
-        # Fallback to bundled synthetic data for CI
-        data_dir = Path(__file__).resolve().parent / "data"
-        schema = load_schema(data_dir / "synthetic_schema.json")
-        model = XGBoostWrapper(schema=schema, model_path=data_dir / "synthetic_model.json")
+        pytest.skip("SNUH/Clínic data are not distributed; this regression test needs them")
 
     pair = CohortPair(
-        source=SNUHLoader(schema=schema, csv_path=(real_source if real_source.exists() else data_dir / "synthetic_source.csv")),
-        target=ClinicLoader(schema=schema, csv_path=(ROOT / "datasets" / "Clínic_AKI.csv" if real_source.exists() else data_dir / "synthetic_target.csv")),
+        source=SNUHLoader(schema=schema, csv_path=real_source),
+        target=ClinicLoader(schema=schema, csv_path=ROOT / "datasets" / "Clínic_AKI.csv"),
     ).filter_target(max_missing_rate=0.5)
 
     # Load pre-computed drift CSV if available

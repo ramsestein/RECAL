@@ -76,7 +76,7 @@ flowchart TD
 
     FIT["Final fit of the chosen candidate on the whole target cohort\n→ adapter (.joblib)"] --> NE
 
-    NE["Nested CV estimate\nselection repeated inside 5 outer folds; outer held-out predictions →\nAUROC (fold mean), Brier, log-loss, calibration slope and intercept, ECE (10 bins)\n95% CIs: 500 bootstrap resamples stratified by fold and outcome"] --> OUT
+    NE["Repeated nested CV estimate\nselection repeated inside 5 outer folds; outer split repeated 5 times\n(recal_core.nested_repeats); mean over repeats of AUROC (fold mean), Brier,\nlog-loss, calibration slope and intercept, ECE (10 bins)\napproximate 95% CIs: 1000 bootstrap resamples over repeats and patients\n(within folds and outcome classes); stability of the outer-fold choices"] --> OUT
 
     OUT["Outputs\n① adapter .joblib  ② HTML report  ③ audit .yaml  ④ metrics .json"]
 ```
@@ -134,6 +134,26 @@ per-feature and joint drift, and the Designer's decisions and rationale.
 SHA-256 hashes of every input file, the full resolved configuration and the versions of
 critical dependencies. This supports provenance tracking; re-running a result also
 requires the same environment (`requirements-lock.txt`) and seeds.
+
+### What the estimate means
+
+The estimate describes the selection-and-fitting *procedure* applied to a cohort like the
+labelled one: inside the outer folds the selection may choose a different candidate from the
+final adapter. The report states how often the outer folds chose the final candidate
+(stability). The intervals resample patients and repetitions of the outer split, so they
+include the variability of the procedure across training subsets, but they do not refit the
+procedure on each bootstrap resample; they are approximate (OPEN_QUESTIONS.md, OQ-8).
+
+### Simplicity order of the one-standard-error rule
+
+Candidates that leave the model's output scale untouched come first, then those that
+recalibrate it, from the fewest to the most fitted output parameters: identity+none,
+designed+none, designed_drift+none, identity+intercept, designed+intercept,
+designed_drift+intercept, identity+logistic, designed+logistic, designed_drift+logistic,
+identity+isotonic, designed+isotonic, designed_drift+isotonic. The order was frozen with
+v0.4.0 for the preregistered evaluation and is kept; `validation/analyse_selection.py`
+reports how results change under an order by number of fitted parameters and without the
+rule.
 
 ### `output.metrics_json`
 

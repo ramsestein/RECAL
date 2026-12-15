@@ -1,5 +1,5 @@
 """
-RECAL 0.4 — independent evaluation on eICU-CRD (protocol v2.0, Amendment B1).
+RECAL 0.4 — independent evaluation on eICU-CRD (protocol v2.0, Amendments B1 and B2).
 
 Stages
 ------
@@ -12,6 +12,11 @@ Stages
 Usage
 -----
     python run_validation_v2.py --derived DERIVED --out RESULTS_V2 --stage all --n-jobs 6
+    # Amendment B2 (RECAL 0.4.4):
+    python run_validation_v2.py --derived DERIVED --out RESULTS_V3_XGB --model xgb --n-jobs 12
+    python run_validation_v2.py --derived DERIVED --out RESULTS_V3_MLP --model mlp --n-jobs 12
+    python run_validation_v2.py --derived DERIVED --out RESULTS_V3_PERM --model xgb --permute-labels \
+        --only S1_mimic__E050 --n-jobs 12
 """
 
 from __future__ import annotations
@@ -43,7 +48,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import baselines as B  # noqa: E402, N812
 from metrics import holdout_metrics  # noqa: E402
-from run_validation import FEATURES, OUTCOME, XGB_PARAMS, proba  # noqa: E402
+from run_validation import FEATURES, OUTCOME, XGB_PARAMS, make_model, proba  # noqa: E402
 from xgboost import XGBClassifier  # noqa: E402
 
 MASTER_SEED = 20261125
@@ -51,7 +56,8 @@ E_GRID = [25, 50, 100]
 REPLICATES = 10
 MIN_DEATHS, MIN_DEATHS_FALLBACK, MIN_HOSPITALS = 200, 100, 8
 MAX_SOURCE_FOR_RECAL = 20000
-PURPOSE = {"s1": 1, "s2": 2, "split": 3, "reference": 4, "cohort": 5, "recal": 6, "subsample": 7}
+PURPOSE = {"s1": 1, "s2": 2, "split": 3, "reference": 4, "cohort": 5, "recal": 6, "subsample": 7,
+           "mlp": 8, "permute": 9}
 SOURCES = ["S1_mimic", "S2_leave_region_out"]
 
 
@@ -68,12 +74,32 @@ def _save_xgb(m, path: Path) -> Path:
     return path
 
 
+def source_model(kind: str, *key: int):
+    """XGBoost seeds are those of protocol v2.0; the MLP (Amendment B2) uses its own key."""
+    return xgb(seed(*key)) if kind == "xgb" else make_model("mlp", seed(PURPOSE["mlp"], *key))
+
+
+def _save_source(m, kind: str, d: Path, stem: str) -> None:
+    if kind == "xgb":
+        _save_xgb(m, d / f"{stem}.json")
+    else:
+        joblib.dump(m, d / f"{stem}.joblib")      # loaded by RECAL as a scikit-learn model
+    joblib.dump(m, d / f"{stem}.pkl")
+
+
+def model_file(d: Path, stem: str, kind: str) -> Path:
+    return d / (f"{stem}.json" if kind == "xgb" else f"{stem}.joblib")
+
+
 # ── setup ──────────────────────────────────────────────────────────────────────
 
-def setup(derived: Path, out: Path) -> dict:
+def setup(derived: Path, out: Path, kind: str = "xgb") -> dict:
     meta_f = out / "setup" / "meta.json"
     if meta_f.exists():
-        return json.loads(meta_f.read_text())
+        meta = json.loads(meta_f.read_text())
+        if meta.get("model", "xgb") != kind:
+            raise SystemExit(f"{out} was set up for model {meta.get('model', 'xgb')!r}, not {kind!r}")
+        return meta
     d = out / "setup"
     d.mkdir(parents=True, exist_ok=True)
     cols = ["key", "hospital_id", "region", OUTCOME] + FEATURES
@@ -84,12 +110,11 @@ def setup(derived: Path, out: Path) -> dict:
     deaths = e.groupby("hospital_id")[OUTCOME].sum()
     thr = MIN_DEATHS if (deaths >= MIN_DEATHS).sum() >= MIN_HOSPITALS else MIN_DEATHS_FALLBACK
     hospitals = sorted(deaths[deaths >= thr].index.tolist(), key=lambda h: -deaths[h])
-    meta = {"death_threshold": thr, "hospitals": {}, "sources": {}}
+    meta = {"death_threshold": thr, "hospitals": {}, "sources": {}, "model": kind}
 
     # S1: MIMIC-IV whole cohort
-    s1 = xgb(seed(PURPOSE["s1"])).fit(m[FEATURES].to_numpy(float), m[OUTCOME].to_numpy())
-    _save_xgb(s1, d / "S1_mimic.json")
-    joblib.dump(s1, d / "S1_mimic.pkl")
+    s1 = source_model(kind, PURPOSE["s1"]).fit(m[FEATURES].to_numpy(float), m[OUTCOME].to_numpy())
+    _save_source(s1, kind, d, "S1_mimic")
     sub = m.sample(n=min(MAX_SOURCE_FOR_RECAL, len(m)), random_state=seed(PURPOSE["subsample"], 1))
     sub[FEATURES + [OUTCOME]].to_parquet(d / "S1_mimic_source.parquet")
     meta["sources"]["S1_mimic"] = {"n_train": len(m), "events_train": int(m[OUTCOME].sum()), "n_recal_source": len(sub)}
@@ -98,9 +123,8 @@ def setup(derived: Path, out: Path) -> dict:
     regions = sorted({e.loc[e.hospital_id == h, "region"].iloc[0] for h in hospitals})
     for ri, reg in enumerate(regions):
         tr = e[e.region != reg]
-        mdl = xgb(seed(PURPOSE["s2"], ri)).fit(tr[FEATURES].to_numpy(float), tr[OUTCOME].to_numpy())
-        _save_xgb(mdl, d / f"S2_{reg}.json")
-        joblib.dump(mdl, d / f"S2_{reg}.pkl")
+        mdl = source_model(kind, PURPOSE["s2"], ri).fit(tr[FEATURES].to_numpy(float), tr[OUTCOME].to_numpy())
+        _save_source(mdl, kind, d, f"S2_{reg}")
         sub = tr.sample(n=min(MAX_SOURCE_FOR_RECAL, len(tr)), random_state=seed(PURPOSE["subsample"], 2, ri))
         sub[FEATURES + [OUTCOME]].to_parquet(d / f"S2_{reg}_source.parquet")
         meta["sources"][f"S2_{reg}"] = {"n_train": len(tr), "events_train": int(tr[OUTCOME].sum()),
@@ -158,13 +182,16 @@ def _recal_yaml(tmp: Path, model_path: Path, rs: int) -> Path:
     return p
 
 
-def run_task(task, out: Path, tmp_root: Path) -> dict:
+def run_task(task, out: Path, tmp_root: Path, permute: bool = False) -> dict:
     t0 = time.time()
+    import recal
     meta = json.loads((out / "setup" / "meta.json").read_text())
+    kind = meta.get("model", "xgb")
     h, s, E, r = task["hospital"], task["source"], task["E"], task["r"]
     info_h = meta["hospitals"][h]
     d = out / "setup"
-    res = {"task": task["id"], "hospital": h, "source": s, "E": E, "replicate": r, "region": info_h["region"]}
+    res = {"task": task["id"], "hospital": h, "source": s, "E": E, "replicate": r, "region": info_h["region"],
+           "recal_version": recal.__version__, "model": kind, "permuted_labels": bool(permute)}
     pool = pd.read_parquet(d / f"hosp_{h}" / "pool.parquet")
     pi = pool[OUTCOME].mean()
     n_neg = int(round(E * (1 - pi) / pi))
@@ -174,6 +201,9 @@ def run_task(task, out: Path, tmp_root: Path) -> dict:
         return res
     rng = np.random.default_rng(seed(PURPOSE["cohort"], task["hi"], task["si"], E, r))
     cohort = pool.iloc[np.concatenate([rng.choice(pos, E, replace=False), rng.choice(neg, n_neg, replace=False)])].reset_index(drop=True)
+    if permute:   # Amendment B2: permuted-label control (cohort labels only; Holdout untouched)
+        prng = np.random.default_rng(seed(PURPOSE["permute"], task["hi"], task["si"], E, r))
+        cohort[OUTCOME] = prng.permutation(cohort[OUTCOME].to_numpy())
     hold = pd.read_parquet(d / f"hosp_{h}" / "holdout.parquet")
     stem = info_h["source_files"][s]
     src = joblib.load(d / f"{stem}.pkl")
@@ -190,7 +220,7 @@ def run_task(task, out: Path, tmp_root: Path) -> dict:
         pd.read_parquet(d / f"{stem}_source.parquet").to_parquet(tmp / "source.parquet")
         cohort[FEATURES + [OUTCOME]].to_parquet(tmp / "target.parquet")
         (tmp / "schema.json").write_text(json.dumps(FEATURES))
-        cfg_path = _recal_yaml(tmp, d / f"{stem}.json", rs)
+        cfg_path = _recal_yaml(tmp, model_file(d, stem, kind), rs)
         cwd = os.getcwd()
         try:
             from recal_cli.adapt_select import CALIBRATORS, SelectedAdapter, fit_selected
@@ -207,9 +237,10 @@ def run_task(task, out: Path, tmp_root: Path) -> dict:
             from recal_cli.data_loader import GenericCohortLoader
             from recal_cli.drift_compute import compute_drift_decomposition
             from recal_cli.model_loader import load_model
-            model = load_model(d / f"{stem}.json", schema=FEATURES)
+            model = load_model(model_file(d, stem, kind), schema=FEATURES)
+            # 0.4.4 (B2): candidates use all cohort patients, as RECAL does since 0.4.1
             pair = CohortPair(GenericCohortLoader(tmp / "source.parquet", FEATURES, OUTCOME),
-                              GenericCohortLoader(tmp / "target.parquet", FEATURES, OUTCOME)).filter_target(0.5)
+                              GenericCohortLoader(tmp / "target.parquet", FEATURES, OUTCOME))
 
             def _drift(pt):
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -253,12 +284,12 @@ def run_task(task, out: Path, tmp_root: Path) -> dict:
 
 
 def _worker(args):
-    task, out, tmp_root = args
+    task, out, tmp_root, permute = args
     logging.disable(logging.WARNING)
     import warnings
     warnings.filterwarnings("ignore")
     try:
-        res = run_task(task, Path(out), Path(tmp_root))
+        res = run_task(task, Path(out), Path(tmp_root), permute=permute)
     except Exception as e:
         res = {"task": task["id"], "fatal_error": repr(e), "trace": traceback.format_exc()[-3000:]}
     (Path(out) / "runs" / f"{task['id']}.json").write_text(
@@ -276,11 +307,13 @@ def main(argv=None):
     ap.add_argument("--max-tasks", type=int, default=None)
     ap.add_argument("--only", default=None)
     ap.add_argument("--tmp", type=Path, default=Path(tempfile.gettempdir()))
+    ap.add_argument("--model", choices=["xgb", "mlp"], default="xgb", help="source-model family (B2)")
+    ap.add_argument("--permute-labels", action="store_true", help="permuted-label control (B2)")
     args = ap.parse_args(argv)
     t0 = time.time()
     os.environ.setdefault("RECAL_DRIFT_CACHE_DIR", str(args.out / "drift_cache"))
     (args.out / "runs").mkdir(parents=True, exist_ok=True)
-    meta = setup(args.derived, args.out)
+    meta = setup(args.derived, args.out, args.model)
     (args.out / "seeds.json").write_text(json.dumps({"master_seed": MASTER_SEED, "purpose_codes": PURPOSE,
                                                      "scheme": "SeedSequence(master, spawn_key=key)"}, indent=2))
     print(f"setup: {len(meta['hospitals'])} target hospitals (≥{meta['death_threshold']} deaths)", flush=True)
@@ -291,7 +324,7 @@ def main(argv=None):
     print(f"{len(tasks)} tasks, {len(tasks) - len(todo)} already done", flush=True)
     if args.max_tasks:
         todo = todo[: args.max_tasks]
-    jobs = [(t, str(args.out), str(args.tmp)) for t in todo]
+    jobs = [(t, str(args.out), str(args.tmp), args.permute_labels) for t in todo]
     done = 0
     if args.n_jobs == 1:
         for j in jobs:
