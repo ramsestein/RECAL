@@ -13,4 +13,4 @@ archived on Zenodo with each release.
 | `AMENDMENTS_v2.md` — B1 | 6d90e9e26690669d613d42a01e8e7798e9ac7dbb | 2026-11-25 20:34 | eICU-CRD freeze; RECAL v0.4.0 |
 | `AMENDMENTS_v2.md` — B2 | (this commit) | 2026-12-15 | post hoc confirmation with RECAL v0.4.4; secondary analyses |
 
-Software tags: `v0.3.0` (protocol v1.0), `v0.4.0` (protocol v2.0), `v0.4.4` (B2).
+Software: tag `v0.3.0` (protocol v1.0), tag `v0.4.0` (protocol v2.0), commit `2dccb7b` = release `v0.4.4` (B2).

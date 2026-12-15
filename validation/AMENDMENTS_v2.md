@@ -84,7 +84,9 @@ intervals that reflect the variability of the procedure.
 
 ### B2.2 Software
 
-- RECAL **v0.4.4** (tag `v0.4.4`; the commit hash is recorded in B2.6 before the first run).
+- RECAL **v0.4.4**, code at commit `2dccb7b` (B2.6). The release tag `v0.4.4` is created
+  after the analyses; any later commit before the tag may change documentation only, and
+  `git diff 2dccb7b v0.4.4 -- recal recal_cli recal_core validation` will show it.
 - Changes with respect to v0.4.0 that can affect results:
   1. all target patients are used for selection and estimation (0.4.1);
   2. permutation-sensitivity feature importance for models without SHAP or booster
@@ -137,4 +139,6 @@ python validation/analyse_selection.py --results <each results folder>
 
 ### B2.6 Software freeze
 
-(Recorded after tagging v0.4.4 and before the first run.)
+Code frozen at commit `2dccb7b` (2026-12-15), before the first run: CI passed on Python
+3.10–3.13 from `requirements-lock.txt`, with the backend and end-to-end jobs. Runs install
+`requirements-lock.txt` and that commit; each run file records `recal_version`.
