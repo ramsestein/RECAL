@@ -11,6 +11,9 @@ archived on Zenodo with each release.
 | `AMENDMENTS.md` — A1 (final) | 31e991b41982a5ada1e576d3cbdfdee71b9b84d7 | 2026-11-24 15:40 | idem; RECAL v0.3.0 |
 | `PREREGISTRATION_v2.md` — protocol v2.0 | 7900bc30ab17bf9bf1af0e92ce195f945e1809e7 | 2026-11-25 19:33 | independent evaluation of 0.4 on eICU-CRD |
 | `AMENDMENTS_v2.md` — B1 | 6d90e9e26690669d613d42a01e8e7798e9ac7dbb | 2026-11-25 20:34 | eICU-CRD freeze; RECAL v0.4.0 |
-| `AMENDMENTS_v2.md` — B2 | (this commit) | 2026-12-15 | post hoc confirmation with RECAL v0.4.4; secondary analyses |
+| `AMENDMENTS_v2.md` — B2 (draft) | 2dccb7bf42ae1541c54ceb61a7fedf78e9153115 | 2026-12-15 13:37 | post hoc confirmation with RECAL v0.4.4; secondary analyses |
+| `AMENDMENTS_v2.md` — B2 (final) | e42e8495fe2810c1822c8e0de3b0c109bccb2ba3 | 2026-12-15 13:46 | idem; software freeze at 2dccb7b |
 
-Software: tag `v0.3.0` (protocol v1.0), tag `v0.4.0` (protocol v2.0), commit `2dccb7b` = release `v0.4.4` (B2).
+Software: tag `v0.3.0` (protocol v1.0), tag `v0.4.0` (protocol v2.0), tag `v0.4.4` (B2; its code is identical to commit `2dccb7b`, later commits change documentation only).
+
+Results of the B2 runs (aggregate tables): `RESULTS_v0.4.4.md`. All runs record `recal_version: 0.4.4`.

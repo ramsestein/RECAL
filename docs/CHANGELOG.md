@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [0.4.4] — 2026-12-15
+## [0.4.4] — 2026-12-24
 
 Second-round review release. The selection (12 candidates, CV log-loss, one-standard-error
 rule and its simplicity order) is unchanged; the estimate and its intervals change.
@@ -53,7 +53,9 @@ rule and its simplicity order) is unchanged; the estimate and its intervals chan
   `validation/run_validation_v2.py`, `validation/analyse_selection.py` (choice
   frequencies, recalibration-only ablation, simplicity-order sensitivity, argmin,
   stability), `validation/REGISTRATION_LOG.md` (commit hashes of every protocol and
-  amendment).
+  amendment), `validation/RESULTS_v0.4.4.md` (aggregate results of the B2 runs).
+- The Zenodo DOI of this version is added to README and CITATION.cff after archiving, so
+  the archive does not carry the DOI of a previous version.
 - `synthetic_data/generate_report.py` (v0.2.2) moved to `synthetic_data/legacy_v0.2.2/`.
 
 ## [0.4.3] — 2026-11-29

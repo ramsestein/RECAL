@@ -136,8 +136,9 @@ known-first-party = ["recal", "recal_core", "recal_cli"]
 ```
 recal_core/tests/
 ├── test_auto_adapter.py          # Unit tests for AutoAdapter profiler
+├── test_profiler.py · test_designer_rules.py · test_dataset_shift_invariance.py
 ├── test_e2e_synthetic.py         # Full pipeline with random data
-├── test_validation_snuh_clinic.py # SNUH→Clínic regression (synthetic fallback)
+├── test_validation_snuh_clinic.py # SNUH→Clínic regression (skipped without the real data)
 └── data/
     ├── synthetic_source.csv
     ├── synthetic_target.csv
@@ -146,6 +147,9 @@ recal_core/tests/
 
 tests/
 ├── test_adapt_select.py          # 0.4 selection, nested estimate, SelectedAdapter
+├── test_nested_estimate.py       # 1-SE rule, simplicity order, calibrator edge cases,
+│                                 # outer-fold isolation, repeated estimate and its CIs
+├── test_backends.py              # XGBoost, sklearn, BYOM, PyTorch, Keras through selection
 ├── test_inductive_predict.py     # batch-independent prediction
 ├── test_verdict.py               # legacy verdict and metric helpers
 ├── test_coral.py · test_joint_drift.py · test_select.py · test_new_modules.py
@@ -154,10 +158,10 @@ tests/
 
 ### Key design patterns
 
-1. **Fallback fixtures** — `test_validation_snuh_clinic.py` detects whether real
-   CSVs exist; if not, it loads synthetic data and adjusts assertions.
-2. **`is_synthetic` flag** — Returned by fixtures so that assertions can branch
-   between exact numbers (real) and permissive ranges (synthetic).
+1. **Real-data regression tests skip** — `test_validation_snuh_clinic.py` needs the
+   SNUH/Clínic data, which are not distributed; without them it is skipped, not failed.
+2. **`test_reproduces_legacy.py`** uses the real data when present and the shipped
+   synthetic fixtures otherwise.
 3. **`@pytest.mark.slow`** — Only applied to tests that assert *improvement*
    (AUROC, slope, ECE). Pure functionality tests run fast.
 4. **`XGBoostWrapper` requires `model_path`** — No hidden dummy training inside
