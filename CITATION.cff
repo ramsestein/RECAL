@@ -20,7 +20,8 @@ authors:
     orcid: "0000-0003-3054-1345"
 
 repository-code: "https://github.com/ramsestein/RECAL"
-url: "https://github.com/ramsestein/RECAL"
+url: "https://doi.org/10.5281/zenodo.25586612"
+doi: "10.5281/zenodo.25586612"
 
 keywords:
   - domain-adaptation

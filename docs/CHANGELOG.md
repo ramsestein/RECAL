@@ -54,8 +54,8 @@ rule and its simplicity order) is unchanged; the estimate and its intervals chan
   frequencies, recalibration-only ablation, simplicity-order sensitivity, argmin,
   stability), `validation/REGISTRATION_LOG.md` (commit hashes of every protocol and
   amendment), `validation/RESULTS_v0.4.4.md` (aggregate results of the B2 runs).
-- The Zenodo DOI of this version is added to README and CITATION.cff after archiving, so
-  the archive does not carry the DOI of a previous version.
+- Zenodo DOI of this version: 10.5281/zenodo.25586612. It was added to README and CITATION.cff after archiving
+  (commit after tag `v0.4.4`), so the archive does not carry the DOI of a previous version.
 - `synthetic_data/generate_report.py` (v0.2.2) moved to `synthetic_data/legacy_v0.2.2/`.
 
 ## [0.4.3] — 2026-11-29

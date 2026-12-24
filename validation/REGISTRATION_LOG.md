@@ -14,6 +14,6 @@ archived on Zenodo with each release.
 | `AMENDMENTS_v2.md` — B2 (draft) | 2dccb7bf42ae1541c54ceb61a7fedf78e9153115 | 2026-12-15 13:37 | post hoc confirmation with RECAL v0.4.4; secondary analyses |
 | `AMENDMENTS_v2.md` — B2 (final) | e42e8495fe2810c1822c8e0de3b0c109bccb2ba3 | 2026-12-15 13:46 | idem; software freeze at 2dccb7b |
 
-Software: tag `v0.3.0` (protocol v1.0), tag `v0.4.0` (protocol v2.0), tag `v0.4.4` (B2; its code is identical to commit `2dccb7b`, later commits change documentation only).
+Software: tag `v0.3.0` (protocol v1.0), tag `v0.4.0` (protocol v2.0), tag `v0.4.4` (B2; its code is identical to commit `2dccb7b`, later commits change documentation only); Zenodo archive https://doi.org/10.5281/zenodo.25586612.
 
 Results of the B2 runs (aggregate tables): `RESULTS_v0.4.4.md`. All runs record `recal_version: 0.4.4`.
